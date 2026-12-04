@@ -5,8 +5,9 @@ import androidx.room.PrimaryKey
 
 @Entity(tableName = "series")
 data class Series(
-    @PrimaryKey val id: Int,
+    @PrimaryKey val id: String,
     val title: String,
+    val type: String = "series",
     val description: String = "",
     val posterUrl: String = "",
     val backdropUrl: String = "",

@@ -10,18 +10,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MovieDao {
-    @Query("SELECT * FROM movies ORDER BY id DESC")
-    fun getAllMovies(): Flow<List<Movie>>
-
-    @Query("SELECT * FROM movies WHERE id = :movieId")
-    fun getMovie(movieId: Int): Flow<Movie?>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMovie(movie: Movie)
-
-    @Update
-    suspend fun updateMovie(movie: Movie)
-
-    @Query("SELECT * FROM movies WHERE title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' ORDER BY id DESC")
-    fun searchMovies(query: String): Flow<List<Movie>>
+    @Query("SELECT * FROM movies ORDER BY title COLLATE NOCASE") fun getAllMovies(): Flow<List<Movie>>
+    @Query("SELECT * FROM movies WHERE id = :movieId AND type = :itemType LIMIT 1") fun getMovie(movieId: String, itemType: String): Flow<Movie?>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMovie(movie: Movie)
+    @Update suspend fun updateMovie(movie: Movie)
+    @Query("SELECT * FROM movies WHERE title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE") fun searchMovies(query: String): Flow<List<Movie>>
 }

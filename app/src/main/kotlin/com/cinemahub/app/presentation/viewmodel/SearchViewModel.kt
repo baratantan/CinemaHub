@@ -1,4 +1,4 @@
-package com.cinemahub.app.presentation.viewmodel
+package com.cinemahub.app.presentation/viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,45 +13,21 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class SearchViewModel @Inject constructor(
-    private val movieRepository: MovieRepositoryImpl
-) : ViewModel() {
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-
-    private val _searchResults = MutableStateFlow<List<Movie>>(emptyList())
-    val searchResults: StateFlow<List<Movie>> = _searchResults.asStateFlow()
-
-    private val _isLoading = MutableStateFlow(false)
-    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-
-    private val _errorMessage = MutableStateFlow<String?>(null)
-    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
-
+class SearchViewModel @Inject constructor(private val movieRepository: MovieRepositoryImpl) : ViewModel() {
+    private val _searchQuery = MutableStateFlow(""); val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+    private val _searchResults = MutableStateFlow<List<Movie>>(emptyList()); val searchResults: StateFlow<List<Movie>> = _searchResults.asStateFlow()
+    private val _isLoading = MutableStateFlow(false); val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+    private val _errorMessage = MutableStateFlow<String?>(null); val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
     private var searchJob: kotlinx.coroutines.Job? = null
-
     fun updateSearchQuery(query: String) {
-        _searchQuery.value = query
-        _errorMessage.value = null
-        searchJob?.cancel()
-        if (query.isBlank()) {
-            _searchResults.value = emptyList()
-            _isLoading.value = false
-            return
-        }
+        _searchQuery.value = query; _errorMessage.value = null; searchJob?.cancel()
+        if (query.isBlank()) { _searchResults.value = emptyList(); _isLoading.value = false; return }
         searchJob = viewModelScope.launch {
             _isLoading.value = true
-            try {
-                movieRepository.searchMovies(query.trim()).collect { results ->
-                    _searchResults.value = results
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                _errorMessage.value = "تعذر البحث عن الأفلام. تحقق من اتصالك وإعداد TMDB ثم حاول مجددًا."
-            } finally {
-                _isLoading.value = false
-            }
+            try { movieRepository.searchMovies(query).collect { _searchResults.value = it } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (e: Exception) { _errorMessage.value = e.message ?: "تعذر البحث باستخدام إضافات Stremio." }
+            finally { _isLoading.value = false }
         }
     }
 }

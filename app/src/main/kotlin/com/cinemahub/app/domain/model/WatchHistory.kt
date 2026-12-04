@@ -4,13 +4,10 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(
-    tableName = "watch_history",
-    indices = [Index(value = ["itemId", "itemType"], unique = true)]
-)
+@Entity(tableName = "watch_history", indices = [Index(value = ["itemId", "itemType"], unique = true)])
 data class WatchHistory(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
-    val itemId: Int,
+    val itemId: String,
     val itemType: String,
     val title: String,
     val posterUrl: String = "",
