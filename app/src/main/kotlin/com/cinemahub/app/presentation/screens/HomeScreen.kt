@@ -181,6 +181,37 @@ fun HomeScreen(
                 }
             }
         }
+        if (isLoading) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = PrimaryRed, modifier = Modifier.height(24.dp))
+                    Text("جار تحميل كتالوجات Stremio...", color = TextSecondary, modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+        }
+        if (errorMessage != null) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    color = BackgroundSecondary,
+                    shape = RoundedCornerShape(24.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.CloudOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.padding(bottom = 12.dp))
+                        Text("تعذر تحميل المحتوى", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(errorMessage.orEmpty(), color = TextSecondary, modifier = Modifier.padding(top = 8.dp), fontSize = 14.sp)
+                        TextButton(onClick = { viewModel.refreshMovies() }, modifier = Modifier.padding(top = 8.dp)) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = PrimaryRed)
+                            Text("حاول مجدداً", color = PrimaryRed, modifier = Modifier.padding(start = 6.dp))
+                        }
+                    }
+                }
+            }
+        }
         if (featured != null) {
             item {
                 AnimatedVisibility(visible = true, enter = fadeIn() + slideInVertically(initialOffsetY = { it / 8 })) {
@@ -200,38 +231,9 @@ fun HomeScreen(
         if (continueItems.isNotEmpty()) {
             item { ContinueWatchingSection(items = continueItems, onItemClick = onContinueWatching) }
         }
-        if (isLoading && trendingMovies.isEmpty() && latestSeries.isEmpty() && anime.isEmpty()) {
-            item {
-                Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = PrimaryRed)
-                }
-            }
-        } else if (errorMessage != null && visibleTrending.isEmpty() && visibleSeries.isEmpty() && visibleAnime.isEmpty() && featured == null) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
-                    color = BackgroundSecondary,
-                    shape = RoundedCornerShape(24.dp)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.CloudOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.padding(bottom = 12.dp))
-                        Text("تعذر تحميل المحتوى", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(errorMessage.orEmpty(), color = TextSecondary, modifier = Modifier.padding(top = 8.dp), fontSize = 14.sp)
-                        TextButton(onClick = { viewModel.refreshMovies() }, modifier = Modifier.padding(top = 8.dp)) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = PrimaryRed)
-                            Text("حاول مجدداً", color = PrimaryRed, modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                }
-            }
-        } else {
-            item { MovieSection(title = "الأفلام الرائجة", movies = visibleTrending, onMovieClick = { onMovieClick(it.id) }) }
-            item { MovieSection(title = "أحدث المسلسلات", movies = visibleSeries, isItemClickable = false) }
-            item { MovieSection(title = "الأنمي", movies = visibleAnime, isItemClickable = false) }
-            if (errorMessage != null && featured == null) {
-                item { Text(errorMessage.orEmpty(), color = TextSecondary, modifier = Modifier.padding(24.dp)) }
-            }
-        }
+        item { MovieSection(title = "الأفلام الرائجة", movies = visibleTrending, onMovieClick = { onMovieClick(it.id) }) }
+        item { MovieSection(title = "أحدث المسلسلات", movies = visibleSeries, isItemClickable = false) }
+        item { MovieSection(title = "الأنمي", movies = visibleAnime, isItemClickable = false) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }

@@ -13,6 +13,7 @@ import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,19 +26,45 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
 
     suspend fun fetchHomeCatalogs(): List<Movie> {
         val results = mutableListOf<Movie>()
-        addonBases().forEach { base -> runCatching {
-            val manifest = json("$base/manifest.json").getAsJsonObject("manifest")
-            val catalogs = manifest?.getAsJsonArray("catalogs") ?: return@runCatching
-            catalogs.forEach { element ->
-                val catalog = element.asJsonObject
-                val type = catalog.string("type").ifBlank { "movie" }
-                val id = catalog.string("id")
-                if (id.isNotBlank()) {
-                    val rows = json("$base/catalog/${segment(type)}/${segment(id)}.json").array("metas")
-                    rows.forEach { row -> row.asJsonObject.toMovie(type)?.let(results::add) }
+        val errors = mutableListOf<String>()
+        var catalogRequests = 0
+        var successfulCatalogRequests = 0
+
+        addonBases().forEach { base ->
+            try {
+                val manifest = json("$base/manifest.json").getAsJsonObject("manifest")
+                val catalogs = manifest?.getAsJsonArray("catalogs") ?: return@forEach
+                catalogs.forEach { element ->
+                    val catalog = element.asJsonObject
+                    val type = catalog.string("type").ifBlank { "movie" }
+                    val id = catalog.string("id")
+                    if (id.isNotBlank()) {
+                        catalogRequests++
+                        try {
+                            // Stremio catalog resources use /catalog/{type}/{id}.json.
+                            val rows = json("$base/catalog/${segment(type)}/${segment(id)}.json").array("metas")
+                            successfulCatalogRequests++
+                            rows.forEach { row -> row.asJsonObject.toMovie(type)?.let(results::add) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            errors += "$base catalog '$id': ${error.message ?: "request failed"}"
+                        }
+                    }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                errors += "$base manifest: ${error.message ?: "request failed"}"
             }
-        } }
+        }
+
+        if (successfulCatalogRequests == 0 && errors.isNotEmpty()) {
+            throw IllegalStateException("Unable to load Stremio catalogs: ${errors.joinToString("; ")}")
+        }
+        if (catalogRequests > 0 && successfulCatalogRequests == 0) {
+            throw IllegalStateException("No configured Stremio catalog could be loaded.")
+        }
         return results.distinctBy { "${it.type}:${it.id}" }
     }
 
