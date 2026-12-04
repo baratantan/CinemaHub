@@ -93,7 +93,7 @@ fun SettingsScreen() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = url,
+                                text = "${url.trimEnd('/')}/manifest.json",
                                 modifier = Modifier.weight(1f),
                                 color = TextPrimary,
                                 fontSize = 13.sp,

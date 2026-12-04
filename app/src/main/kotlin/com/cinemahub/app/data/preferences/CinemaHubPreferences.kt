@@ -12,8 +12,9 @@ import kotlinx.coroutines.flow.map
 private val Context.cinemaHubDataStore by preferencesDataStore(name = "cinema_hub_settings")
 
 private const val DEFAULT_CINEMETA_URL = "https://strem.io"
+private const val MANIFEST_PATH = "/manifest.json"
 
- data class AppSettings(
+data class AppSettings(
     val isDarkTheme: Boolean = true,
     val notificationsEnabled: Boolean = false,
     val wifiOnlyDownloads: Boolean = true,
@@ -41,7 +42,7 @@ object CinemaHubPreferences {
 
     suspend fun setAddonUrls(context: Context, urls: List<String>) {
         context.cinemaHubDataStore.edit {
-            it[addonUrlsKey] = urls.map(String::trim).filter(String::isNotBlank).distinct().joinToString("\n")
+            it[addonUrlsKey] = urls.map(::normalizeAddonUrl).filter(String::isNotBlank).distinct().joinToString("\n")
         }
     }
 
@@ -58,5 +59,14 @@ object CinemaHubPreferences {
     }
 
     private fun parseAddonUrls(value: String): List<String> =
-        value.lines().map(String::trim).filter(String::isNotBlank).distinct()
+        value.lines().map(::normalizeAddonUrl).filter(String::isNotBlank).distinct()
+
+    private fun normalizeAddonUrl(url: String): String {
+        val trimmed = url.trim().trimEnd('/')
+        return if (trimmed.endsWith(MANIFEST_PATH, ignoreCase = true)) {
+            trimmed.dropLast(MANIFEST_PATH.length).trimEnd('/')
+        } else {
+            trimmed
+        }
+    }
 }

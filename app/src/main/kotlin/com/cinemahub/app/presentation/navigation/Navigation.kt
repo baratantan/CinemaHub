@@ -48,10 +48,22 @@ fun CinemaHubApp() {
     Scaffold(bottomBar = {
         if (currentRoute in topLevelRoutes) {
             CinemaHubBottomNavigation(currentRoute ?: Routes.HOME) { route ->
-                navController.navigate(route) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
+                if (route == Routes.HOME) {
+                    // Pop directly to Home when it is already on the stack; this avoids
+                    // restoring a saved top-level state instead of showing the Home route.
+                    val returnedToHome = navController.popBackStack(Routes.HOME, inclusive = false)
+                    if (!returnedToHome) {
+                        navController.navigate(Routes.HOME) {
+                            popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    navController.navigate(route) {
+                        popUpTo(Routes.HOME) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
             }
         }
