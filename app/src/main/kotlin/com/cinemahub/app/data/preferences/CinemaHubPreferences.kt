@@ -11,11 +11,13 @@ import kotlinx.coroutines.flow.map
 
 private val Context.cinemaHubDataStore by preferencesDataStore(name = "cinema_hub_settings")
 
-data class AppSettings(
+private const val DEFAULT_CINEMETA_URL = "https://strem.io"
+
+ data class AppSettings(
     val isDarkTheme: Boolean = true,
     val notificationsEnabled: Boolean = false,
     val wifiOnlyDownloads: Boolean = true,
-    val addonUrls: List<String> = emptyList()
+    val addonUrls: List<String> = listOf(DEFAULT_CINEMETA_URL)
 )
 
 object CinemaHubPreferences {
@@ -29,7 +31,7 @@ object CinemaHubPreferences {
             isDarkTheme = preferences[darkThemeKey] ?: true,
             notificationsEnabled = preferences[notificationsKey] ?: false,
             wifiOnlyDownloads = preferences[wifiOnlyKey] ?: true,
-            addonUrls = parseAddonUrls(preferences[addonUrlsKey].orEmpty())
+            addonUrls = preferences[addonUrlsKey]?.let(::parseAddonUrls) ?: listOf(DEFAULT_CINEMETA_URL)
         )
     }
 

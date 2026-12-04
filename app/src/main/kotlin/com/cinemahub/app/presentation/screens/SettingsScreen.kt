@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Wifi
@@ -16,7 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemahub.app.data.preferences.AppSettings
@@ -29,7 +32,7 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by CinemaHubPreferences.observe(context).collectAsState(initial = AppSettings())
-    var addonText by remember(settings.addonUrls) { mutableStateOf(settings.addonUrls.joinToString("\n")) }
+    var addonText by remember { mutableStateOf("") }
     var addonError by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().background(BackgroundPrimary).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp)) {
@@ -40,37 +43,78 @@ fun SettingsScreen() {
         SettingsCard {
             Column(Modifier.padding(16.dp)) {
                 Text(
-                    "أضف رابط manifest.json لكل إضافة. تُستخدم الإضافات المثبتة للكتالوج والبحث وبيانات العناوين ومصادر التشغيل.",
+                    "أضف رابط manifest.json لكل إضافة. تُستخدم الإضافات المثبتة للكتالوج والبحث وبيانات العناوين ومصادر المشاهدة.",
                     color = TextSecondary,
                     fontSize = 13.sp
                 )
-                OutlinedTextField(
-                    value = addonText,
-                    onValueChange = { addonText = it; addonError = null },
+                Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    label = { Text("روابط الإضافات (رابط في كل سطر)") },
-                    minLines = 3,
-                    placeholder = { Text("https://addon.example/manifest.json") }
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = addonText,
+                        onValueChange = { addonText = it; addonError = null },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("رابط الإضافة") },
+                        singleLine = true,
+                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                        placeholder = { Text("https://addon.example/manifest.json") }
+                    )
+                    Button(
+                        onClick = {
+                            val normalized = addonText.trim()
+                                .removeSuffix("/manifest.json")
+                                .trimEnd('/')
+                            when {
+                                normalized.isBlank() -> addonError = "أدخل رابط الإضافة"
+                                !normalized.startsWith("https://") && !normalized.startsWith("http://") ->
+                                    addonError = "يجب أن يبدأ الرابط بـ https:// أو http://"
+                                settings.addonUrls.any { it.equals(normalized, ignoreCase = true) } -> {
+                                    addonError = "هذه الإضافة مثبتة بالفعل"
+                                }
+                                else -> scope.launch {
+                                    CinemaHubPreferences.setAddonUrls(context, settings.addonUrls + normalized)
+                                    addonText = ""
+                                    addonError = null
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
+                    ) { Text("إضافة") }
+                }
                 addonError?.let { Text(it, color = ErrorColor, modifier = Modifier.padding(top = 8.dp)) }
-                Button(
-                    onClick = {
-                        val normalized = addonText.lines()
-                            .map { it.trim().removeSuffix("/manifest.json").trimEnd('/') }
-                            .filter(String::isNotBlank)
-                        val invalid = normalized.firstOrNull { !it.startsWith("https://") && !it.startsWith("http://") }
-                        if (invalid != null) {
-                            addonError = "يجب أن يبدأ كل رابط بـ https:// أو http://"
-                        } else {
-                            scope.launch {
-                                CinemaHubPreferences.setAddonUrls(context, normalized)
-                                addonError = null
+                if (settings.addonUrls.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    settings.addonUrls.forEach { url ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = url,
+                                modifier = Modifier.weight(1f),
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
+                            )
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        CinemaHubPreferences.setAddonUrls(context, settings.addonUrls - url)
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "إزالة الإضافة",
+                                    tint = ErrorColor
+                                )
                             }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
-                ) { Text("حفظ الإضافات") }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(24.dp))
