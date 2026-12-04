@@ -33,7 +33,7 @@ object CinemaHubPreferences {
         )
     }
 
-    fun observeAddonUrls(context: Context): Flow<List<String>> = observe(context).map(AppSettings::addonUrls)
+    fun observeAddonUrls(context: Context): Flow<List<String>> = observe(context).map { it.addonUrls }
 
     suspend fun getAddonUrls(context: Context): List<String> = observeAddonUrls(context).first()
 

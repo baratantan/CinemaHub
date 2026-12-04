@@ -71,7 +71,7 @@ data class TmdbMovieResult(
     val genre_ids: List<Int> = emptyList()
 ) {
     fun toMovie(): com.cinemahub.app.domain.model.Movie = com.cinemahub.app.domain.model.Movie(
-        id = id,
+        id = id.toString(),
         title = title,
         description = overview.orEmpty(),
         posterUrl = poster_path.toTmdbImageUrl("w500"),
@@ -107,8 +107,9 @@ data class TmdbTvResult(
 ) {
     /** Maps TV metadata for display only; TV items are not persisted as movies. */
     fun toCatalogMovie(): com.cinemahub.app.domain.model.Movie = com.cinemahub.app.domain.model.Movie(
-        id = id,
+        id = id.toString(),
         title = name,
+        type = "series",
         description = overview.orEmpty(),
         posterUrl = poster_path.toImageUrl("w500"),
         backdropUrl = backdrop_path.toImageUrl("original"),
