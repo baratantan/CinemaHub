@@ -32,7 +32,9 @@ private object Routes {
     const val VIDEO_PLAYER = "video_player?url={url}&title={title}&movieId={movieId}&type={type}&poster={poster}"
 }
 
-private fun detailRoute(id: String, type: String) = "movie_detail/${Uri.encode(id)}?type=${Uri.encode(type)}"
+private fun detailRoute(id: String, type: String) =
+    "movie_detail/${Uri.encode(id)}?type=${Uri.encode(type)}"
+
 private fun playerRoute(url: String, title: String, id: String, type: String, poster: String = "") =
     "video_player?url=${Uri.encode(url)}&title=${Uri.encode(title)}&movieId=${Uri.encode(id)}&type=${Uri.encode(type)}&poster=${Uri.encode(poster)}"
 
@@ -44,47 +46,69 @@ fun CinemaHubApp() {
     val topLevelRoutes = setOf(Routes.HOME, Routes.SEARCH, Routes.FAVORITES, Routes.WATCH_HISTORY, Routes.SETTINGS)
 
     Scaffold(bottomBar = {
-        if (currentRoute in topLevelRoutes) CinemaHubBottomNavigation(currentRoute ?: Routes.HOME) { route ->
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+        if (currentRoute in topLevelRoutes) {
+            CinemaHubBottomNavigation(currentRoute ?: Routes.HOME) { route ->
+                navController.navigate(route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
         }
     }) { padding ->
         NavHost(navController, startDestination = Routes.HOME, modifier = Modifier.padding(padding)) {
             composable(Routes.HOME) {
                 HomeScreen(
-                    onMovieClick = { navController.navigate(detailRoute(it, "movie")) },
-                    onContinueWatching = { item -> navController.navigate(playerRoute(item.videoUrl, item.title, item.itemId, item.itemType, item.posterUrl)) },
+                    onMovieClick = { movieId -> navController.navigate(detailRoute(movieId, "movie")) },
+                    onContinueWatching = { item ->
+                        navController.navigate(playerRoute(item.videoUrl, item.title, item.itemId, item.itemType, item.posterUrl))
+                    },
                     onSearchClick = { navController.navigate(Routes.SEARCH) },
                     onSettingsClick = { navController.navigate(Routes.SETTINGS) }
                 )
             }
-            composable(Routes.SEARCH) { SearchScreen(onMovieClick = { navController.navigate(detailRoute(it.id, it.type)) }) }
-            composable(Routes.FAVORITES) { FavoritesScreen { id, type -> navController.navigate(detailRoute(id, type)) } }
+            composable(Routes.SEARCH) {
+                SearchScreen(onMovieClick = { navController.navigate(detailRoute(it.id, it.type)) })
+            }
+            composable(Routes.FAVORITES) {
+                FavoritesScreen { id, type -> navController.navigate(detailRoute(id, type)) }
+            }
             composable(Routes.WATCH_HISTORY) {
                 WatchHistoryScreen { item ->
-                    if (item.videoUrl.isNotBlank()) navController.navigate(playerRoute(item.videoUrl, item.title, item.itemId, item.itemType, item.posterUrl))
-                    else navController.navigate(detailRoute(item.itemId, item.itemType))
+                    if (item.videoUrl.isNotBlank()) {
+                        navController.navigate(playerRoute(item.videoUrl, item.title, item.itemId, item.itemType, item.posterUrl))
+                    } else {
+                        navController.navigate(detailRoute(item.itemId, item.itemType))
+                    }
                 }
             }
             composable(Routes.SETTINGS) { SettingsScreen() }
-            composable(Routes.MOVIE_DETAIL, arguments = listOf(
-                navArgument("movieId") { type = NavType.StringType },
-                navArgument("type") { type = NavType.StringType; defaultValue = "movie" }
-            )) { entry ->
+            composable(
+                Routes.MOVIE_DETAIL,
+                arguments = listOf(
+                    navArgument("movieId") { type = NavType.StringType },
+                    navArgument("type") { type = NavType.StringType; defaultValue = "movie" }
+                )
+            ) { entry ->
                 val id = entry.arguments?.getString("movieId") ?: return@composable
                 val type = entry.arguments?.getString("type") ?: "movie"
-                MovieDetailScreen(movieId = id, itemType = type, onBackClick = { navController.popBackStack() }, onPlayClick = { url, title -> navController.navigate(playerRoute(url, title, id, type)) })
+                MovieDetailScreen(
+                    movieId = id,
+                    itemType = type,
+                    onBackClick = { navController.popBackStack() },
+                    onPlayClick = { url, title -> navController.navigate(playerRoute(url, title, id, type)) }
+                )
             }
-            composable(Routes.VIDEO_PLAYER, arguments = listOf(
-                navArgument("url") { type = NavType.StringType; defaultValue = "" },
-                navArgument("title") { type = NavType.StringType; defaultValue = "" },
-                navArgument("movieId") { type = NavType.StringType; defaultValue = "" },
-                navArgument("type") { type = NavType.StringType; defaultValue = "movie" },
-                navArgument("poster") { type = NavType.StringType; defaultValue = "" }
-            )) { entry ->
+            composable(
+                Routes.VIDEO_PLAYER,
+                arguments = listOf(
+                    navArgument("url") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("movieId") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("type") { type = NavType.StringType; defaultValue = "movie" },
+                    navArgument("poster") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { entry ->
                 VideoPlayerScreen(
                     videoUrl = entry.arguments?.getString("url").orEmpty(),
                     movieTitle = entry.arguments?.getString("title").orEmpty(),

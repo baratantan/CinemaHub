@@ -71,7 +71,7 @@ private val homeGenres = listOf("الكل", "أكشن", "دراما", "كومي�
 fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
     watchHistoryViewModel: WatchHistoryViewModel = hiltViewModel(),
-    onMovieClick: (Int) -> Unit = {},
+    onMovieClick: (String) -> Unit = {},
     onContinueWatching: (WatchHistory) -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {}
@@ -170,10 +170,7 @@ fun HomeScreen(
             }
         }
         item {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            LazyRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(homeGenres) { genre ->
                     FilterChip(
                         selected = selectedGenre == genre,
@@ -188,13 +185,7 @@ fun HomeScreen(
             item {
                 AnimatedVisibility(visible = true, enter = fadeIn() + slideInVertically(initialOffsetY = { it / 8 })) {
                     Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-                        Text(
-                            "اختيار اليوم",
-                            color = TextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                        )
+                        Text("اختيار اليوم", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                         FeaturedMovieCard(
                             title = featured.title,
                             description = featured.description,
@@ -222,10 +213,7 @@ fun HomeScreen(
                     color = BackgroundSecondary,
                     shape = RoundedCornerShape(24.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Filled.CloudOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.padding(bottom = 12.dp))
                         Text("تعذر تحميل المحتوى", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text(errorMessage.orEmpty(), color = TextSecondary, modifier = Modifier.padding(top = 8.dp), fontSize = 14.sp)

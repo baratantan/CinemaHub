@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.cinemaHubDataStore by preferencesDataStore(name = "cinema_hub_settings")
@@ -33,12 +34,27 @@ object CinemaHubPreferences {
     }
 
     fun observeAddonUrls(context: Context): Flow<List<String>> = observe(context).map(AppSettings::addonUrls)
-    suspend fun setAddonUrls(context: Context, urls: List<String>) {
-        context.cinemaHubDataStore.edit { it[addonUrlsKey] = urls.map(String::trim).filter(String::isNotBlank).distinct().joinToString("\n") }
-    }
-    suspend fun setDarkTheme(context: Context, enabled: Boolean) { context.cinemaHubDataStore.edit { it[darkThemeKey] = enabled } }
-    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean) { context.cinemaHubDataStore.edit { it[notificationsKey] = enabled } }
-    suspend fun setWifiOnlyDownloads(context: Context, enabled: Boolean) { context.cinemaHubDataStore.edit { it[wifiOnlyKey] = enabled } }
 
-    private fun parseAddonUrls(value: String): List<String> = value.lines().map(String::trim).filter(String::isNotBlank).distinct()
+    suspend fun getAddonUrls(context: Context): List<String> = observeAddonUrls(context).first()
+
+    suspend fun setAddonUrls(context: Context, urls: List<String>) {
+        context.cinemaHubDataStore.edit {
+            it[addonUrlsKey] = urls.map(String::trim).filter(String::isNotBlank).distinct().joinToString("\n")
+        }
+    }
+
+    suspend fun setDarkTheme(context: Context, enabled: Boolean) {
+        context.cinemaHubDataStore.edit { it[darkThemeKey] = enabled }
+    }
+
+    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean) {
+        context.cinemaHubDataStore.edit { it[notificationsKey] = enabled }
+    }
+
+    suspend fun setWifiOnlyDownloads(context: Context, enabled: Boolean) {
+        context.cinemaHubDataStore.edit { it[wifiOnlyKey] = enabled }
+    }
+
+    private fun parseAddonUrls(value: String): List<String> =
+        value.lines().map(String::trim).filter(String::isNotBlank).distinct()
 }
