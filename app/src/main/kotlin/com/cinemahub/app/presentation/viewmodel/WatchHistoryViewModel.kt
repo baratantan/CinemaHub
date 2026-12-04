@@ -1,4 +1,4 @@
-package com.cinemahub.app.presentation/viewmodel
+package com.cinemahub.app.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,8 +13,12 @@ import javax.inject.Inject
 
 @HiltViewModel
 class WatchHistoryViewModel @Inject constructor(private val watchHistoryDao: WatchHistoryDao) : ViewModel() {
-    val watchHistory: StateFlow<List<WatchHistory>> = watchHistoryDao.getWatchHistory().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    suspend fun resumePositionMillis(itemId: String, itemType: String = MOVIE_TYPE): Long = watchHistoryDao.getHistoryByItemOnce(itemId, itemType)?.progressInSeconds?.coerceAtLeast(0)?.times(1_000L) ?: 0L
+    val watchHistory: StateFlow<List<WatchHistory>> = watchHistoryDao.getWatchHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun resumePositionMillis(itemId: String, itemType: String = MOVIE_TYPE): Long =
+        watchHistoryDao.getHistoryByItemOnce(itemId, itemType)?.progressInSeconds?.coerceAtLeast(0)?.times(1_000L) ?: 0L
+
     fun saveProgress(itemId: String, title: String, videoUrl: String, positionMillis: Long, durationMillis: Long, posterUrl: String = "", itemType: String = MOVIE_TYPE) {
         if (itemId.isBlank() || videoUrl.isBlank()) return
         val durationSeconds = (durationMillis.coerceAtLeast(0L) / 1_000L).toInt()
@@ -22,9 +26,18 @@ class WatchHistoryViewModel @Inject constructor(private val watchHistoryDao: Wat
         val savedPosition = if (durationSeconds > 0 && positionSeconds >= durationSeconds - 10) 0 else positionSeconds
         viewModelScope.launch {
             val previous = watchHistoryDao.getHistoryByItemOnce(itemId, itemType)
-            watchHistoryDao.addHistory(WatchHistory(id = previous?.id ?: 0, itemId = itemId, itemType = itemType, title = title,
-                posterUrl = posterUrl.ifBlank { previous?.posterUrl.orEmpty() }, lastWatchedAt = System.currentTimeMillis(), progressInSeconds = savedPosition, videoUrl = videoUrl))
+            watchHistoryDao.addHistory(WatchHistory(
+                id = previous?.id ?: 0,
+                itemId = itemId,
+                itemType = itemType,
+                title = title,
+                posterUrl = posterUrl.ifBlank { previous?.posterUrl.orEmpty() },
+                lastWatchedAt = System.currentTimeMillis(),
+                progressInSeconds = savedPosition,
+                videoUrl = videoUrl
+            ))
         }
     }
+
     companion object { const val MOVIE_TYPE = "movie" }
 }
