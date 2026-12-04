@@ -6,6 +6,7 @@ import com.cinemahub.app.data.repository.MovieRepositoryImpl
 import com.cinemahub.app.domain.model.Movie
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,10 +23,16 @@ class SearchViewModel @Inject constructor(private val movieRepository: MovieRepo
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
-    private var searchJob: kotlinx.coroutines.Job? = null
+    private var searchJob: Job? = null
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+        runSearch(query)
+    }
+
+    fun retrySearch() = runSearch(_searchQuery.value)
+
+    private fun runSearch(query: String) {
         _errorMessage.value = null
         searchJob?.cancel()
         if (query.isBlank()) {
@@ -37,7 +44,7 @@ class SearchViewModel @Inject constructor(private val movieRepository: MovieRepo
             _isLoading.value = true
             try { movieRepository.searchMovies(query.trim()).collect { _searchResults.value = it } }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (e: Exception) { _errorMessage.value = e.message ?: "تعذر البحث باستخدام إضافات Stremio." }
+            catch (e: Exception) { _searchResults.value = emptyList(); _errorMessage.value = e.message ?: "تعذر البحث باستخدام إضافات Stremio." }
             finally { _isLoading.value = false }
         }
     }

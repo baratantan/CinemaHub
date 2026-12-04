@@ -8,6 +8,7 @@ import com.cinemahub.app.data.repository.MovieRepositoryImpl
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.domain.model.MovieReview
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,29 +50,50 @@ class MovieDetailViewModel @Inject constructor(
     private val _reviewSubmitted = MutableStateFlow(false)
     val reviewSubmitted: StateFlow<Boolean> = _reviewSubmitted.asStateFlow()
     private var loadJob: Job? = null
+    private var streamsJob: Job? = null
+    private var currentId: String = ""
+    private var currentType: String = "movie"
 
     fun loadMovie(movieId: String, type: String = "movie") {
+        currentId = movieId
+        currentType = type
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _isLoading.value = true
             try {
                 movieRepository.getMovie(movieId, type).collect { _movie.value = it }
                 movieRepository.isFavorite(movieId, type).collect { _isFavorite.value = it }
-            } catch (e: Exception) { _errorMessage.value = e.message ?: "تعذر تحميل بيانات العنصر." }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (e: Exception) { _errorMessage.value = e.message ?: "تعذر تحميل بيانات العنصر." }
             finally { _isLoading.value = false }
         }
         loadAddonStreams(movieId, type)
     }
-    fun loadAddonStreams(id: String, type: String) = viewModelScope.launch {
-        _isLoadingVideo.value = true
-        _errorMessage.value = null
-        try {
-            _videoLinks.value = addonRepository.getStreams(id, type)
-            _selectedVideoLink.value = _videoLinks.value.firstOrNull()
-            if (_videoLinks.value.isEmpty()) _errorMessage.value = "لم تُرجع الإضافات المثبتة أي مصادر لهذا العنوان."
-        } catch (e: Exception) { _videoLinks.value = emptyList(); _errorMessage.value = e.message ?: "تعذر تحميل المصادر من الإضافات." }
-        finally { _isLoadingVideo.value = false }
+
+    fun retryLoad() {
+        if (currentId.isNotBlank()) {
+            loadMovie(currentId, currentType)
+        }
     }
+
+    fun loadAddonStreams(id: String, type: String) {
+        currentId = id
+        currentType = type
+        streamsJob?.cancel()
+        streamsJob = viewModelScope.launch {
+            _isLoadingVideo.value = true
+            _errorMessage.value = null
+            try {
+                _videoLinks.value = addonRepository.getStreams(id, type)
+                _selectedVideoLink.value = _videoLinks.value.firstOrNull()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (e: Exception) {
+                _videoLinks.value = emptyList()
+                _errorMessage.value = e.message ?: "تعذر تحميل المصادر من الإضافات."
+            } finally { _isLoadingVideo.value = false }
+        }
+    }
+
     fun setReviewRating(value: Int) { if (value in 1..5) _reviewRating.value = value }
     fun setReviewAuthorName(value: String) { if (value.length <= 40) _reviewAuthorName.value = value }
     fun setReviewComment(value: String) { if (value.length <= 1000) _reviewComment.value = value }

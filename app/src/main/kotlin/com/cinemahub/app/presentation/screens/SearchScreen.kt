@@ -19,7 +19,10 @@ import com.cinemahub.app.presentation.components.MovieSortOrder
 import com.cinemahub.app.presentation.components.filterAndSortMovies
 import com.cinemahub.app.presentation.viewmodel.SearchViewModel
 import com.cinemahub.app.ui.theme.BackgroundPrimary
+import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.BackgroundTertiary
+import com.cinemahub.app.ui.theme.ErrorColor
+import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 
@@ -49,8 +52,16 @@ fun SearchScreen(viewModel: SearchViewModel = hiltViewModel(), onMovieClick: (Mo
             genre = "الكل"; year = ""; minimum = 0f; order = MovieSortOrder.NEWEST
         })
         when {
-            loading && results.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            query.isNotBlank() && visible.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text(error ?: "لا توجد نتائج من الإضافات المثبتة", color = TextSecondary) }
+            loading && results.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = PrimaryRed) }
+            error != null -> Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Surface(color = BackgroundSecondary, shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(error.orEmpty(), color = ErrorColor)
+                        TextButton(onClick = viewModel::retrySearch) { Text("إعادة المحاولة", color = PrimaryRed) }
+                    }
+                }
+            }
+            query.isNotBlank() && visible.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("لا توجد نتائج من الإضافات المثبتة.", color = TextSecondary) }
             else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 items(visible, key = { "${it.type}:${it.id}" }) { item -> MovieCard(item.title, item.posterUrl, item.rating, onClick = { onMovieClick(item) }) }
             }

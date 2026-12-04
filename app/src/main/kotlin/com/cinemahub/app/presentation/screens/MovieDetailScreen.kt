@@ -50,7 +50,7 @@ fun MovieDetailScreen(
     val selectedVideoLink by viewModel.selectedVideoLink.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
 
-    if (isLoading) {
+    if (isLoading && movie == null) {
         Box(Modifier.fillMaxSize().background(BackgroundPrimary), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = PrimaryRed)
         }
@@ -77,11 +77,9 @@ fun MovieDetailScreen(
                             Text(movie?.releaseDate.orEmpty(), color = TextSecondary, fontSize = 14.sp)
                         }
                         IconButton(onClick = viewModel::toggleFavorite) {
-                            Icon(
-                                if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            Icon(if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 if (isFavorite) "إزالة من المفضلة" else "إضافة للمفضلة",
-                                tint = if (isFavorite) PrimaryRed else TextSecondary
-                            )
+                                tint = if (isFavorite) PrimaryRed else TextSecondary)
                         }
                     }
                     Text("⭐ ${movie?.rating ?: 0.0}", color = PrimaryRed)
@@ -95,7 +93,14 @@ fun MovieDetailScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("مصادر التشغيل من إضافات Stremio", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     if (isLoadingVideo) CircularProgressIndicator(color = PrimaryRed, modifier = Modifier.padding(12.dp))
-                    errorMessage?.let { Text(it, color = ErrorColor, modifier = Modifier.padding(8.dp)) }
+                    if (errorMessage != null && !isLoadingVideo) {
+                        Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = BackgroundSecondary)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(errorMessage.orEmpty(), color = ErrorColor)
+                                TextButton(onClick = viewModel::retryLoad) { Text("إعادة المحاولة", color = PrimaryRed) }
+                            }
+                        }
+                    }
                     videoLinks.forEach { stream ->
                         AddonStreamCard(
                             stream = stream,
@@ -119,29 +124,24 @@ fun MovieDetailScreen(
             }
         }
     } else {
-        Box(Modifier.fillMaxSize().background(BackgroundPrimary), contentAlignment = Alignment.Center) {
-            Text("لم يتم العثور على العنوان في الإضافات المثبتة", color = TextSecondary)
+        Column(Modifier.fillMaxSize().background(BackgroundPrimary).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(errorMessage ?: "لم يتم العثور على العنوان في الإضافات المثبتة", color = if (errorMessage != null) ErrorColor else TextSecondary)
+            TextButton(onClick = viewModel::retryLoad) { Text("إعادة المحاولة", color = PrimaryRed) }
         }
     }
 }
 
 @Composable
 private fun AddonStreamCard(stream: AddonStream, selected: Boolean, onSelect: () -> Unit, onPlay: () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp),
         colors = CardDefaults.cardColors(containerColor = if (selected) BackgroundTertiary else BackgroundSecondary),
-        shape = RoundedCornerShape(8.dp)
-    ) {
+        shape = RoundedCornerShape(8.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text(stream.name, color = TextPrimary, fontWeight = FontWeight.Bold)
             if (stream.description.isNotBlank()) Text(stream.description, color = TextSecondary, fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onSelect, modifier = Modifier.weight(1f)) {
-                    Text(if (selected) "مختار" else "اختيار")
-                }
-                Button(onClick = onPlay, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)) {
-                    Text("تشغيل")
-                }
+                OutlinedButton(onClick = onSelect, modifier = Modifier.weight(1f)) { Text(if (selected) "مختار" else "اختيار") }
+                Button(onClick = onPlay, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)) { Text("تشغيل") }
             }
         }
     }
