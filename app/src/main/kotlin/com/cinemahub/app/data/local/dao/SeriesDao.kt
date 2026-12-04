@@ -9,15 +9,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SeriesDao {
-    @Query("SELECT * FROM series ORDER BY id DESC")
-    fun getAllSeries(): Flow<List<Series>>
-
-    @Query("SELECT * FROM series WHERE id = :seriesId")
-    fun getSeries(seriesId: Int): Flow<Series?>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSeries(series: Series)
-
-    @Query("SELECT * FROM series WHERE title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' ORDER BY id DESC")
-    fun searchSeries(query: String): Flow<List<Series>>
+    @Query("SELECT * FROM series ORDER BY title COLLATE NOCASE") fun getAllSeries(): Flow<List<Series>>
+    @Query("SELECT * FROM series WHERE id = :seriesId") fun getSeries(seriesId: String): Flow<Series?>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSeries(series: Series)
+    @Query("SELECT * FROM series WHERE title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE") fun searchSeries(query: String): Flow<List<Series>>
 }

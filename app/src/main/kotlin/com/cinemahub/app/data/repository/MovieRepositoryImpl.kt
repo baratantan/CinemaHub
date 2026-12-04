@@ -1,95 +1,43 @@
 package com.cinemahub.app.data.repository
 
-import com.cinemahub.app.BuildConfig
 import com.cinemahub.app.data.local.dao.FavoriteDao
 import com.cinemahub.app.data.local.dao.MovieDao
-import com.cinemahub.app.data.network.tmdb.TmdbApiService
-import com.cinemahub.app.data.network.tmdb.TmdbMovieResult
-import com.cinemahub.app.data.network.tmdb.TmdbTvResult
+import com.cinemahub.app.data.network.stremio.StremioAddonRepository
 import com.cinemahub.app.domain.model.Favorite
 import com.cinemahub.app.domain.model.Movie
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 
+/** App content repository backed by configured Stremio addons and a local Room cache. */
 class MovieRepositoryImpl @Inject constructor(
     private val movieDao: MovieDao,
     private val favoriteDao: FavoriteDao,
-    private val tmdbApiService: TmdbApiService
+    private val addons: StremioAddonRepository
 ) {
     fun getAllMovies(): Flow<List<Movie>> = flow {
-        val cachedMovies = movieDao.getAllMovies().firstOrNull().orEmpty()
-        emit(cachedMovies)
-
-        val remoteMovies = tmdbApiService.getPopularMovies(apiKey = requireTmdbApiKey()).results
-            .map(TmdbMovieResult::toMovie)
-            .filter { it.id > 0 && it.title.isNotBlank() }
-        remoteMovies.forEach { movieDao.insertMovie(it) }
-        emit(remoteMovies)
+        emit(movieDao.getAllMovies().firstOrEmpty())
+        val remote = addons.fetchHomeCatalogs()
+        remote.forEach { movieDao.insertMovie(it) }
+        emit(remote)
     }
-
-    suspend fun fetchTrendingMovies(): List<Movie> = tmdbApiService
-        .getTrendingMovies(apiKey = requireTmdbApiKey())
-        .results.map(TmdbMovieResult::toMovie)
-        .filter { it.id > 0 && it.title.isNotBlank() }
-        .also { movies -> movies.forEach { movieDao.insertMovie(it) } }
-
-    suspend fun fetchLatestSeries(): List<Movie> = tmdbApiService
-        .getLatestSeries(apiKey = requireTmdbApiKey())
-        .results.map(TmdbTvResult::toCatalogMovie)
-        .filter { it.id > 0 && it.title.isNotBlank() }
-
-    suspend fun fetchAnime(): List<Movie> = tmdbApiService
-        .getAnimeSeries(apiKey = requireTmdbApiKey())
-        .results.map(TmdbTvResult::toCatalogMovie)
-        .filter { it.id > 0 && it.title.isNotBlank() }
-
-    fun getMovie(movieId: Int): Flow<Movie?> = movieDao.getMovie(movieId)
-
+    suspend fun fetchTrendingMovies(): List<Movie> = addons.fetchHomeCatalogs().filter { it.type == "movie" }
+    suspend fun fetchLatestSeries(): List<Movie> = addons.fetchHomeCatalogs().filter { it.type == "series" }
+    suspend fun fetchAnime(): List<Movie> = addons.fetchHomeCatalogs().filter { it.type == "anime" || it.type == "series" && it.genre.any { g -> g.contains("anime", true) } }
+    fun getMovie(movieId: String, type: String): Flow<Movie?> = flow {
+        val metadata = addons.getMeta(movieId, type)
+        if (metadata != null) movieDao.insertMovie(metadata)
+        emit(metadata ?: movieDao.getMovie(movieId, type).firstOrEmpty())
+    }
     fun searchMovies(query: String): Flow<List<Movie>> = flow {
-        val normalizedQuery = query.trim()
-        if (normalizedQuery.isBlank()) {
-            emit(emptyList())
-            return@flow
-        }
-
-        emit(movieDao.searchMovies(normalizedQuery).firstOrNull().orEmpty())
-        val remoteMovies = tmdbApiService.searchMovies(
-            apiKey = requireTmdbApiKey(),
-            query = normalizedQuery
-        ).results.map(TmdbMovieResult::toMovie)
-            .filter { it.id > 0 && it.title.isNotBlank() }
-        remoteMovies.forEach { movieDao.insertMovie(it) }
-        emit(remoteMovies)
+        val normalized = query.trim()
+        if (normalized.isBlank()) { emit(emptyList()); return@flow }
+        emit(addons.search(normalized).also { list -> list.forEach { movieDao.insertMovie(it) } })
     }
-
-    private fun requireTmdbApiKey(): String = BuildConfig.TMDB_API_KEY.takeIf(String::isNotBlank)
-        ?: error("TMDB_API_KEY is not configured. See TMDB_SETUP.md.")
-
+    suspend fun addToFavorites(movie: Movie) = favoriteDao.addFavorite(Favorite(movie.id, movie.title, movie.posterUrl, movie.type))
+    suspend fun removeFromFavorites(movieId: String, type: String) = favoriteDao.deleteFavoriteById(movieId, type)
+    fun isFavorite(movieId: String, type: String): Flow<Boolean> = favoriteDao.isFavorite(movieId, type)
     suspend fun insertMovie(movie: Movie) = movieDao.insertMovie(movie)
-
-    suspend fun addToFavorites(movie: Movie) {
-        favoriteDao.addFavorite(
-            Favorite(
-                id = movie.id,
-                title = movie.title,
-                posterUrl = movie.posterUrl,
-                itemType = "MOVIE",
-                addedAt = System.currentTimeMillis()
-            )
-        )
-    }
-
-    suspend fun removeFromFavorites(movieId: Int) {
-        favoriteDao.deleteFavoriteById(movieId)
-    }
-
-    fun isFavorite(movieId: Int): Flow<Boolean> = favoriteDao.isFavorite(movieId)
-
-    suspend fun updateMovieVideoUrl(movieId: Int, videoUrl: String) {
-        movieDao.getMovie(movieId).firstOrNull()?.let { movie ->
-            movieDao.updateMovie(movie.copy(videoUrl = videoUrl))
-        }
-    }
 }
+
+private suspend fun <T> Flow<T>.firstOrEmpty(): T = kotlinx.coroutines.flow.first(this)
