@@ -259,20 +259,4 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
     }
 }
 
-data class StremioManifest(
-    val resources: List<JsonElement>? = null,
-    val types: List<String>? = null,
-    val idPrefixes: List<String>? = null,
-    val catalogs: List<StremioCatalog>? = null
-)
-
-data class StremioCatalog(
-    val type: String? = null,
-    val id: String? = null,
-    val name: String? = null,
-    val extra: List<StremioExtra>? = null
-)
-
-data class StremioExtra(val name: String? = null)
-
 data class AddonStream(val url: String, val name: String, val description: String, val addonName: String)
