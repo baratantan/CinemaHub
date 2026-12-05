@@ -1,5 +1,6 @@
 package com.cinemahub.app.presentation.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinemahub.app.data.network.stremio.AddonStream
@@ -60,6 +61,7 @@ class MovieDetailViewModel @Inject constructor(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _isLoading.value = true
+            _movie.value = null
             try {
                 movieRepository.getMovie(movieId, type).collect { _movie.value = it }
                 movieRepository.isFavorite(movieId, type).collect { _isFavorite.value = it }
@@ -71,9 +73,7 @@ class MovieDetailViewModel @Inject constructor(
     }
 
     fun retryLoad() {
-        if (currentId.isNotBlank()) {
-            loadMovie(currentId, currentType)
-        }
+        if (currentId.isNotBlank()) loadMovie(currentId, currentType)
     }
 
     fun loadAddonStreams(id: String, type: String) {
@@ -83,9 +83,10 @@ class MovieDetailViewModel @Inject constructor(
         streamsJob = viewModelScope.launch {
             _isLoadingVideo.value = true
             _errorMessage.value = null
+            _videoLinks.value = emptyList()
+            _selectedVideoLink.value = null
             try {
                 _videoLinks.value = addonRepository.getStreams(id, type)
-                _selectedVideoLink.value = _videoLinks.value.firstOrNull()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (e: Exception) {
                 _videoLinks.value = emptyList()
@@ -98,7 +99,10 @@ class MovieDetailViewModel @Inject constructor(
     fun setReviewAuthorName(value: String) { if (value.length <= 40) _reviewAuthorName.value = value }
     fun setReviewComment(value: String) { if (value.length <= 1000) _reviewComment.value = value }
     fun submitReview() { _reviewError.value = "مراجعات المستخدمين غير متاحة حالياً." }
-    fun selectVideoLink(stream: AddonStream) { _selectedVideoLink.value = stream }
+    fun selectVideoLink(stream: AddonStream) {
+        _selectedVideoLink.value = stream
+        Log.d("MovieDetailViewModel", "Selected Stremio stream URL: ${stream.url}")
+    }
     fun toggleFavorite() = viewModelScope.launch {
         val current = _movie.value ?: return@launch
         if (_isFavorite.value) movieRepository.removeFromFavorites(current.id, current.type)

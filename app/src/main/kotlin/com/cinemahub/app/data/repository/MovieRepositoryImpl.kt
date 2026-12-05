@@ -10,14 +10,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 
-/** App content repository backed by configured Stremio addons and a local Room cache. */
+/** App content repository backed by configured Stremio addons. */
 class MovieRepositoryImpl @Inject constructor(
     private val movieDao: MovieDao,
     private val favoriteDao: FavoriteDao,
     private val addons: StremioAddonRepository
 ) {
+    /** Do not emit cached catalog content: the home screen reflects successful live addon responses only. */
     fun getAllMovies(): Flow<List<Movie>> = flow {
-        emit(movieDao.getAllMovies().first())
         val remote = addons.fetchHomeCatalogs()
         remote.forEach { movieDao.insertMovie(it) }
         emit(remote)
@@ -31,10 +31,11 @@ class MovieRepositoryImpl @Inject constructor(
         it.type == "anime" || it.type == "series" && it.genre.any { genre -> genre.contains("anime", true) }
     }
 
+    /** Resolve metadata from addons only; a failed network lookup must not surface stale placeholder content. */
     fun getMovie(movieId: String, type: String): Flow<Movie?> = flow {
         val metadata = addons.getMeta(movieId, type)
         if (metadata != null) movieDao.insertMovie(metadata)
-        emit(metadata ?: movieDao.getMovie(movieId, type).first())
+        emit(metadata)
     }
 
     fun searchMovies(query: String): Flow<List<Movie>> = flow {

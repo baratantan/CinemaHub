@@ -2,6 +2,7 @@ package com.cinemahub.app.data.network.stremio
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.domain.model.Movie
 import com.google.gson.JsonArray
@@ -22,7 +23,7 @@ import javax.inject.Singleton
 /** A diagnostic includes all attempted addon endpoints so failures are actionable in the UI. */
 class StremioDiagnosticException(message: String) : Exception(message)
 
-/** Stremio addon HTTP client. A bad addon or one bad catalog never prevents other addons from loading. */
+/** Loads catalogs, metadata, and streams from the configured Stremio addons. */
 @Singleton
 class StremioAddonRepository @Inject constructor(@ApplicationContext private val context: Context) {
     private val client = HttpClient(Android) {
@@ -37,23 +38,18 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
         val results = mutableListOf<Movie>()
         val attempted = mutableListOf<String>()
         val errors = mutableListOf<String>()
-        var successfulCatalogCalls = 0
         val bases = addonBases()
         for (base in bases) {
             val manifestUrl = "$base/manifest.json"
             attempted += manifestUrl
-            val manifest = attempt(manifestUrl, errors) {
-                // manifest.json itself is the manifest. It is not wrapped in a "manifest" object.
-                parseManifest(json(manifestUrl))
-            } ?: continue
+            val manifest = attempt(manifestUrl, errors) { parseManifest(json(manifestUrl)) } ?: continue
             for (catalog in manifest.catalogs.orEmpty()) {
-                val type = catalog.type.nonBlankOr("movie")
+                val type = catalog.type.nonBlankOrEmpty()
                 val id = catalog.id.nonBlankOrEmpty()
-                if (id.isEmpty()) continue
+                if (type.isEmpty() || id.isEmpty()) continue
                 val url = "$base/catalog/${segment(type)}/${segment(id)}.json"
                 attempted += url
                 val rows = attempt(url, errors) { json(url).array("metas") } ?: continue
-                successfulCatalogCalls++
                 rows.forEach { row -> row.asSafeObject()?.toMovie(type)?.let(results::add) }
             }
         }
@@ -73,10 +69,10 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
             val manifest = attempt(manifestUrl, errors) { parseManifest(json(manifestUrl)) } ?: continue
             for (catalog in manifest.catalogs.orEmpty()) {
                 val id = catalog.id.nonBlankOrEmpty()
-                if (id.isEmpty()) continue
+                val type = catalog.type.nonBlankOrEmpty()
+                if (id.isEmpty() || type.isEmpty()) continue
                 val supportsSearch = catalog.extra?.any { it.name == "search" } ?: true
                 if (!supportsSearch) continue
-                val type = catalog.type.nonBlankOr("movie")
                 val url = "$base/catalog/${segment(type)}/${segment(id)}/search=${Uri.encode(query)}.json"
                 attempted += url
                 val rows = attempt(url, errors) { json(url).array("metas") } ?: continue
@@ -90,6 +86,7 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
 
     suspend fun getMeta(id: String, type: String): Movie? {
         requireValidId(id)
+        requireValidType(type)
         val bases = addonBases()
         val attempted = mutableListOf<String>()
         val errors = mutableListOf<String>()
@@ -103,25 +100,36 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
         return null
     }
 
+    /** Query only addons whose manifest advertises the stream resource for this content type and ID. */
     suspend fun getStreams(id: String, type: String): List<AddonStream> {
         requireValidId(id)
+        requireValidType(type)
         val streams = mutableListOf<AddonStream>()
         val bases = addonBases()
         val attempted = mutableListOf<String>()
         val errors = mutableListOf<String>()
         for (base in bases) {
+            val manifestUrl = "$base/manifest.json"
+            attempted += manifestUrl
+            val manifest = attempt(manifestUrl, errors) { parseManifest(json(manifestUrl)) } ?: continue
+            if (!manifest.supports("stream", type, id)) continue
+
             val url = "$base/stream/${segment(type)}/${segment(id)}.json"
             attempted += url
+            Log.d(TAG, "Stremio stream request: $url")
             val rows = attempt(url, errors) { json(url).array("streams") } ?: continue
             rows.forEach { item ->
                 val obj = item.asSafeObject() ?: return@forEach
                 val streamUrl = obj.string("url").ifBlank { obj.string("ytUrl") }
-                if (isSafeHttpUrl(streamUrl)) streams += AddonStream(
-                    url = streamUrl,
-                    name = obj.string("name").ifBlank { obj.string("title") }.ifBlank { base },
-                    description = obj.string("description"),
-                    addonName = base
-                )
+                if (isSafeHttpUrl(streamUrl)) {
+                    Log.d(TAG, "Stremio stream URL: $streamUrl")
+                    streams += AddonStream(
+                        url = streamUrl,
+                        name = obj.string("name").ifBlank { obj.string("title") }.ifBlank { base },
+                        description = obj.string("description"),
+                        addonName = base
+                    )
+                }
             }
         }
         val distinct = streams.distinctBy(AddonStream::url)
@@ -162,6 +170,9 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
     }
 
     private fun parseManifest(root: JsonObject): StremioManifest {
+        val resources = root.get("resources")?.takeIf { it.isJsonArray }?.asJsonArray?.toList().orEmpty()
+        val types = root.get("types")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.safeString().takeIf(String::isNotBlank) }.orEmpty()
+        val idPrefixes = root.get("idPrefixes")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.safeString().takeIf(String::isNotBlank) }.orEmpty()
         val catalogs = root.get("catalogs")?.takeIf { it.isJsonArray }?.asJsonArray
             ?.mapNotNull { element -> element.asSafeObject()?.let { catalog ->
                 StremioCatalog(
@@ -173,7 +184,21 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
                     }
                 )
             } }.orEmpty()
-        return StremioManifest(catalogs = catalogs)
+        return StremioManifest(resources = resources, types = types, idPrefixes = idPrefixes, catalogs = catalogs)
+    }
+
+    private fun StremioManifest.supports(resource: String, type: String, id: String): Boolean {
+        val resourceNames = resources.orEmpty().mapNotNull { value ->
+            when {
+                value.isJsonPrimitive -> value.safeString()
+                value.isJsonObject -> value.asJsonObject.string("name")
+                else -> ""
+            }
+        }
+        if (resourceNames.none { it == resource }) return false
+        if (!types.isNullOrEmpty() && type !in types) return false
+        if (!idPrefixes.isNullOrEmpty() && idPrefixes.none(id::startsWith)) return false
+        return true
     }
 
     private fun JsonObject.string(key: String): String = get(key).safeString()
@@ -221,9 +246,33 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
     private fun requireValidId(id: String) {
         require(id.isNotBlank() && id.length <= 256 && id.none(Char::isISOControl)) { "Invalid Stremio item ID" }
     }
+
+    private fun requireValidType(type: String) {
+        require(type.isNotBlank() && type.length <= 64 && type.none(Char::isISOControl)) { "Invalid Stremio content type" }
+    }
+
     private fun segment(value: String) = Uri.encode(value)
-    private fun String?.nonBlankOr(fallback: String) = this?.takeIf(String::isNotBlank) ?: fallback
     private fun String?.nonBlankOrEmpty() = this?.takeIf(String::isNotBlank).orEmpty()
+
+    private companion object {
+        const val TAG = "StremioAddonRepository"
+    }
 }
+
+data class StremioManifest(
+    val resources: List<JsonElement>? = null,
+    val types: List<String>? = null,
+    val idPrefixes: List<String>? = null,
+    val catalogs: List<StremioCatalog>? = null
+)
+
+data class StremioCatalog(
+    val type: String? = null,
+    val id: String? = null,
+    val name: String? = null,
+    val extra: List<StremioExtra>? = null
+)
+
+data class StremioExtra(val name: String? = null)
 
 data class AddonStream(val url: String, val name: String, val description: String, val addonName: String)
