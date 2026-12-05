@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.PlayArrow
@@ -49,7 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,17 +62,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.EpisodeInfo
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
@@ -86,6 +86,9 @@ import com.cinemahub.app.presentation.components.SectionHeader
 import com.cinemahub.app.presentation.components.TrailersSection
 import com.cinemahub.app.presentation.screens.player.StreamsLaunchPayload
 import com.cinemahub.app.presentation.viewmodel.MovieDetailViewModel
+import com.cinemahub.app.ui.localization.LocalAppLanguage
+import com.cinemahub.app.ui.localization.LocalAppStrings
+import com.cinemahub.app.ui.localization.directionalBackIcon
 import com.cinemahub.app.ui.theme.AccentBlue
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
@@ -119,7 +122,15 @@ fun MovieDetailScreen(
         magnetUri: String?
     ) -> Unit = { _, _, _, _, _, _, _, _ -> }
 ) {
-    LaunchedEffect(movieId, itemType) { viewModel.loadMovie(movieId, itemType) }
+    val language = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
+    LaunchedEffect(movieId, itemType, language.code) { viewModel.loadMovie(movieId, itemType) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.cancelOngoingLoads()
+        }
+    }
 
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -177,45 +188,43 @@ fun MovieDetailScreen(
         }
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-
-        when {
-            isLoading && movie == null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(BackgroundPrimary)
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
+    when {
+        isLoading && movie == null -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(BackgroundPrimary)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(color = PrimaryRed)
-                        Text(
-                            text = "جار تحميل التفاصيل...",
-                            color = TextSecondary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    CircularProgressIndicator(color = PrimaryRed)
+                    Text(
+                        text = strings.loading,
+                        color = TextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
+        }
 
-            movie != null -> {
-                val currentMovie = movie!!
-                val displayReleaseBadge = releaseInfoFormatted.ifBlank {
-                    currentMovie.releaseDate.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }.orEmpty()
-                }
-                val activeEp = selectedEpisode
-                val primaryPlayLabel = if (isSeries) {
-                    val s = activeEp?.seasonNumber ?: selectedSeason ?: 1
-                    val e = activeEp?.episodeNumber ?: 1
-                    "تشغيل S$s E$e"
-                } else {
-                    "شاهد الآن"
-                }
+        movie != null -> {
+            val currentMovie = movie!!
+            val displayReleaseBadge = releaseInfoFormatted.ifBlank {
+                currentMovie.releaseDate.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }.orEmpty()
+            }
+            val activeEp = selectedEpisode
+            val primaryPlayLabel = if (isSeries) {
+                val s = activeEp?.seasonNumber ?: selectedSeason ?: 1
+                val e = activeEp?.episodeNumber ?: 1
+                if (strings.isRtl) "تشغيل S$s E$e" else "Play S$s E$e"
+            } else {
+                strings.watchNow
+            }
 
                 LazyColumn(
                     state = listState,
@@ -232,10 +241,20 @@ fun MovieDetailScreen(
                                 .height(320.dp)
                         ) {
                             AsyncImage(
-                                model = currentMovie.backdropUrl.ifBlank { currentMovie.posterUrl },
+                                model = ImageRequest.Builder(context)
+                                    .data(
+                                        ImageUrlUtils.upgradeHeroImageUrl(
+                                            currentMovie.backdropUrl.ifBlank { currentMovie.posterUrl }
+                                        )
+                                    )
+                                    .size(1080, 720)
+                                    .precision(Precision.INEXACT)
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = currentMovie.title,
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter
                             )
                             Box(
                                 Modifier
@@ -266,8 +285,8 @@ fun MovieDetailScreen(
                                     testTag = "detail_back_button"
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.ArrowForward,
-                                        contentDescription = "رجوع",
+                                        imageVector = directionalBackIcon(),
+                                        contentDescription = strings.back,
                                         tint = Color.White,
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -280,7 +299,7 @@ fun MovieDetailScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Extension,
-                                            contentDescription = "إدارة الإضافات",
+                                            contentDescription = strings.manageAddonsLabel,
                                             tint = Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -291,7 +310,7 @@ fun MovieDetailScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (isFavorite) Icons.Filled.Check else Icons.Filled.Add,
-                                            contentDescription = if (isFavorite) "تمت الإضافة للمكتبة" else "إضافة للمكتبة",
+                                            contentDescription = if (isFavorite) strings.savedToListDesc else strings.addToListDesc,
                                             tint = if (isFavorite) AccentGold else Color.White,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -325,7 +344,7 @@ fun MovieDetailScreen(
                                 if (displayReleaseBadge.isNotBlank()) {
                                     MetadataBadge(text = displayReleaseBadge)
                                 }
-                                if (currentMovie.rating > 0.0) {
+                                if (currentMovie.rating >= 1.0 && currentMovie.rating < 9.95) {
                                     Surface(
                                         color = AccentGold.copy(alpha = 0.16f),
                                         shape = RoundedCornerShape(8.dp),
@@ -352,7 +371,7 @@ fun MovieDetailScreen(
                                     }
                                 }
                                 if (currentMovie.runtimeMinutes > 0) {
-                                    MetadataBadge(text = "${currentMovie.runtimeMinutes} د")
+                                    MetadataBadge(text = strings.formatDurationMinutes(currentMovie.runtimeMinutes))
                                 }
                                 if (!imdbId.isNullOrBlank()) {
                                     Surface(
@@ -374,7 +393,7 @@ fun MovieDetailScreen(
                             if (currentMovie.genre.isNotEmpty()) {
                                 Spacer(Modifier.height(10.dp))
                                 Text(
-                                    text = currentMovie.genre.joinToString(" • "),
+                                    text = currentMovie.genre.joinToString(" • ") { strings.translateGenre(it) },
                                     color = TextSecondary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
@@ -428,14 +447,18 @@ fun MovieDetailScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "جاري تجهيز روابط البث من Stremio...",
+                                        text = strings.streamsLoadingText,
                                         color = TextSecondary,
                                         fontSize = 12.sp
                                     )
                                 }
                             } else if (allStreams.isNotEmpty()) {
                                 Text(
-                                    text = "متوفر ${allStreams.size} مصدر بث • اضغط للمشاهدة أو تغيير الجودة",
+                                    text = if (strings.isRtl) {
+                                        "متوفر ${allStreams.size} مصدر بث • اضغط للمشاهدة أو تغيير الجودة"
+                                    } else {
+                                        "${allStreams.size} stream source(s) available • Tap to watch or change quality"
+                                    },
                                     color = TextSecondary,
                                     fontSize = 12.sp,
                                     modifier = Modifier
@@ -449,7 +472,7 @@ fun MovieDetailScreen(
                                 Divider(color = GlassBorder, thickness = 0.7.dp)
                                 Spacer(Modifier.height(14.dp))
                                 Text(
-                                    text = "القصة",
+                                    text = strings.storyOverviewTitle,
                                     color = TextPrimary,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -474,7 +497,7 @@ fun MovieDetailScreen(
                                     .fillMaxWidth()
                                     .padding(top = 20.dp)
                             ) {
-                                SectionHeader(title = "المواسم والحلقات")
+                                SectionHeader(title = strings.drawerSeasonsAndEpisodes)
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -486,7 +509,7 @@ fun MovieDetailScreen(
                                             onClick = { viewModel.selectSeason(season.seasonNumber) },
                                             label = {
                                                 AutoDirectionalText(
-                                                    text = season.name,
+                                                    text = strings.formatSeasonNumberLabel(season.seasonNumber, season.name),
                                                     color = if (selected) Color.White else TextSecondary,
                                                     fontSize = 12.sp,
                                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -556,13 +579,13 @@ fun MovieDetailScreen(
                             TrailersSection(
                                 trailers = trailers,
                                 onTrailerClick = { trailer ->
-                                    openYoutubeTrailer(context, trailer.youtubeUrl)
+                                    openYoutubeTrailer(context, trailer.youtubeUrl, strings.streamsNoExternalApp)
                                 }
                             )
                         }
                     }
 
-                    // 6. Unified Details Info Table (عرض التفاصيل)
+                    // 6. Unified Details Info Table
                     item {
                         DetailsInfoTable(
                             mediaType = currentMovie.type,
@@ -577,7 +600,7 @@ fun MovieDetailScreen(
                         )
                     }
 
-                    // 7. Unified Similar / Recommendations Section (مقترحات مشابهة)
+                    // 7. Unified Similar / Recommendations Section
                     if (recommendations.isNotEmpty()) {
                         item {
                             RecommendationsSection(
@@ -603,17 +626,16 @@ fun MovieDetailScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = errorMessage ?: "لم يتم العثور على تفاصيل العمل.",
+                        text = errorMessage ?: strings.detailsLoadError,
                         color = if (errorMessage != null) ErrorColor else TextSecondary
                     )
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = viewModel::retryLoad) {
-                        Text("إعادة المحاولة", color = PrimaryRed, fontWeight = FontWeight.Bold)
+                        Text(strings.retry, color = PrimaryRed, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -663,6 +685,7 @@ private fun EpisodeCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = Modifier
             .width(214.dp)
@@ -685,11 +708,18 @@ private fun EpisodeCard(
                     .background(BackgroundPrimary)
             ) {
                 if (episode.stillUrl.isNotBlank()) {
+                    val epContext = LocalContext.current
                     AsyncImage(
-                        model = episode.stillUrl,
+                        model = ImageRequest.Builder(epContext)
+                            .data(ImageUrlUtils.upgradeThumbnailUrl(episode.stillUrl))
+                            .size(440, 240)
+                            .precision(Precision.INEXACT)
+                            .crossfade(true)
+                            .build(),
                         contentDescription = episode.title,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter
                     )
                 }
                 Box(
@@ -712,7 +742,7 @@ private fun EpisodeCard(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "تشغيل الحلقة",
+                            contentDescription = strings.playEpisode,
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
@@ -726,7 +756,7 @@ private fun EpisodeCard(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = "الحلقة ${episode.episodeNumber}",
+                        text = strings.formatEpisodeBadge(episode.episodeNumber),
                         color = if (selected) PrimaryRed else AccentGold,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -760,13 +790,13 @@ private fun EpisodeCard(
     }
 }
 
-private fun openYoutubeTrailer(context: Context, youtubeUrl: String) {
+private fun openYoutubeTrailer(context: Context, youtubeUrl: String, fallbackError: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(youtubeUrl)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
         context.startActivity(intent)
     } catch (_: Exception) {
-        Toast.makeText(context, "تعذر فتح رابط الإعلان على YouTube.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, fallbackError, Toast.LENGTH_SHORT).show()
     }
 }

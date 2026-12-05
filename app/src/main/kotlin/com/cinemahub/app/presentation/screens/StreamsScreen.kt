@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LiveTv
@@ -52,7 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,20 +62,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.presentation.components.AutoDirectionalText
+import com.cinemahub.app.presentation.components.STREAM_FILTER_ALL
+import com.cinemahub.app.presentation.components.STREAM_FILTER_OTHER
 import com.cinemahub.app.presentation.screens.player.StreamsLaunchPayload
 import com.cinemahub.app.presentation.viewmodel.StreamsViewModel
+import com.cinemahub.app.ui.localization.LocalAppStrings
+import com.cinemahub.app.ui.localization.directionalBackIcon
 import com.cinemahub.app.ui.theme.AccentBlue
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
@@ -85,9 +89,8 @@ import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.SuccessColor
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
-import java.util.Locale
 
-private val fullScreenQualityFilters = listOf("الكل", "4K", "1080p", "720p", "أخرى")
+private val fullScreenQualityFilters = listOf(STREAM_FILTER_ALL, "4K", "1080p", "720p", STREAM_FILTER_OTHER)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +110,7 @@ fun StreamsScreen(
         viewModel.loadStreams(payload)
     }
 
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     val allStreams by viewModel.allStreams.collectAsState()
     val filteredStreams by viewModel.filteredStreams.collectAsState()
@@ -123,19 +127,30 @@ fun StreamsScreen(
     val cardArt = payload.posterUrl.ifBlank { payload.backdropUrl }
     val playableList = allStreams.filter { it.isDirectPlayable }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(BackgroundPrimary)
-        ) {
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.cancelOngoingLoads()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundPrimary)
+    ) {
             // 1. Full-Screen Poster / Backdrop / Channel Logo Artwork
             if (backgroundArt.isNotBlank()) {
                 AsyncImage(
-                    model = backgroundArt,
+                    model = ImageRequest.Builder(context)
+                        .data(ImageUrlUtils.upgradeHeroImageUrl(backgroundArt))
+                        .size(1080, 1920)
+                        .precision(Precision.INEXACT)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = payload.title,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter
                 )
             }
 
@@ -175,7 +190,7 @@ fun StreamsScreen(
                         ) {
                             CircularProgressIndicator(color = PrimaryRed)
                             Text(
-                                text = "جاري جلب السيرفرات من إضافات Stremio...",
+                                text = strings.streamsFetchingShort,
                                 color = TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
@@ -208,8 +223,8 @@ fun StreamsScreen(
                                 .testTag("streams_back_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.ArrowForward,
-                                contentDescription = "رجوع",
+                                imageVector = directionalBackIcon(),
+                                contentDescription = strings.back,
                                 tint = Color.White,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -230,7 +245,7 @@ fun StreamsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "تحديث السيرفرات",
+                                    contentDescription = strings.streamsReloadDesc,
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -249,7 +264,7 @@ fun StreamsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Extension,
-                                    contentDescription = "إدارة الإضافات",
+                                    contentDescription = strings.manageAddonsLabel,
                                     tint = AccentGold,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -277,12 +292,18 @@ fun StreamsScreen(
                     ) {
                         if (cardArt.isNotBlank()) {
                             AsyncImage(
-                                model = cardArt,
+                                model = ImageRequest.Builder(context)
+                                    .data(if (payload.isLiveChannel) cardArt else ImageUrlUtils.upgradePosterCardUrl(cardArt))
+                                    .size(240, 340)
+                                    .precision(Precision.INEXACT)
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = payload.title,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(14.dp)),
-                                contentScale = if (payload.isLiveChannel) ContentScale.Fit else ContentScale.Crop
+                                contentScale = if (payload.isLiveChannel) ContentScale.Fit else ContentScale.Crop,
+                                alignment = if (payload.isLiveChannel) Alignment.Center else Alignment.TopCenter
                             )
                         } else {
                             Box(contentAlignment = Alignment.Center) {
@@ -298,7 +319,11 @@ fun StreamsScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (payload.isLiveChannel) "سيرفرات البث المباشر" else "اختيار السيرفر والجودة",
+                            text = if (payload.isLiveChannel) {
+                                if (strings.isRtl) "سيرفرات البث المباشر" else "Live TV Streams"
+                            } else {
+                                strings.streamsSheetTitle
+                            },
                             color = AccentGold,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -323,7 +348,7 @@ fun StreamsScreen(
                                     shape = RoundedCornerShape(50)
                                 ) {
                                     Text(
-                                        text = "LIVE",
+                                        text = strings.liveNowBadge,
                                         color = Color.White,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
@@ -366,7 +391,7 @@ fun StreamsScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "${subtitles.size} ترجمة",
+                                        text = if (strings.isRtl) "${subtitles.size} ترجمة" else "${subtitles.size} subs",
                                         color = AccentBlue,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -384,14 +409,19 @@ fun StreamsScreen(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(fullScreenQualityFilters) { quality ->
+                        items(fullScreenQualityFilters, key = { "quality_$it" }) { quality ->
                             val selected = selectedQuality == quality
+                            val displayQuality = when (quality) {
+                                STREAM_FILTER_ALL -> strings.all
+                                STREAM_FILTER_OTHER -> strings.streamsOtherQuality
+                                else -> quality
+                            }
                             FilterChip(
                                 selected = selected,
                                 onClick = { viewModel.setQualityFilter(quality) },
                                 label = {
                                     Text(
-                                        text = quality,
+                                        text = displayQuality,
                                         fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     )
@@ -417,11 +447,11 @@ fun StreamsScreen(
                             contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            item {
+                            item(key = "addon_all") {
                                 FilterChip(
-                                    selected = selectedAddon == "الكل",
-                                    onClick = { viewModel.setAddonFilter("الكل") },
-                                    label = { Text("كل الإضافات", fontSize = 12.sp) },
+                                    selected = selectedAddon == STREAM_FILTER_ALL || selectedAddon == "الكل",
+                                    onClick = { viewModel.setAddonFilter(STREAM_FILTER_ALL) },
+                                    label = { Text(strings.allAddonsChipLabel, fontSize = 12.sp) },
                                     shape = RoundedCornerShape(50),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = AccentBlue,
@@ -435,7 +465,7 @@ fun StreamsScreen(
                                     )
                                 )
                             }
-                            items(availableAddons) { addonName ->
+                            items(availableAddons, key = { "addon_$it" }) { addonName ->
                                 FilterChip(
                                     selected = selectedAddon == addonName,
                                     onClick = { viewModel.setAddonFilter(addonName) },
@@ -482,13 +512,13 @@ fun StreamsScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "لا توجد إضافات بث مفعّلة",
+                                        text = strings.streamsEmptyNoAddonsTitle,
                                         color = TextPrimary,
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "أضف إضافة Stremio تدعم مورد stream من مدير الإضافات لجلب السيرفرات والجودات تلقائياً.",
+                                        text = strings.streamsMissingAddonsBody,
                                         color = TextSecondary,
                                         fontSize = 13.sp,
                                         lineHeight = 19.sp
@@ -500,7 +530,7 @@ fun StreamsScreen(
                                     ) {
                                         Icon(Icons.Filled.Extension, contentDescription = null, tint = Color.White)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("فتح مدير الإضافات", color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(strings.openAddonsManager, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -536,10 +566,10 @@ fun StreamsScreen(
                                             colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
                                             shape = RoundedCornerShape(50)
                                         ) {
-                                            Text("إعادة المحاولة", color = Color.White, fontWeight = FontWeight.Bold)
+                                            Text(strings.retry, color = Color.White, fontWeight = FontWeight.Bold)
                                         }
                                         TextButton(onClick = onOpenAddonsManager) {
-                                            Text("إدارة الإضافات", color = Color.White)
+                                            Text(strings.manageAddonsLabel, color = Color.White)
                                         }
                                     }
                                 }
@@ -555,7 +585,7 @@ fun StreamsScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "لا توجد روابط مطابقة للتصفية الحالية.",
+                                text = strings.streamsNoResultsAfterFilter,
                                 color = TextSecondary,
                                 fontSize = 14.sp
                             )
@@ -580,11 +610,11 @@ fun StreamsScreen(
                                     },
                                     onOpenMagnetExternal = {
                                         val magnet = stream.magnetUri ?: return@GlassmorphicStreamCard
-                                        openMagnetExternally(context, magnet)
+                                        openMagnetExternally(context, magnet, strings.torrentAppMissingToast)
                                     },
                                     onCopyMagnet = {
                                         val magnet = stream.magnetUri ?: return@GlassmorphicStreamCard
-                                        copyMagnet(context, magnet)
+                                        copyMagnet(context, magnet, strings.magnetCopiedToast)
                                     }
                                 )
                             }
@@ -597,7 +627,6 @@ fun StreamsScreen(
                 }
             }
         }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -608,6 +637,7 @@ private fun GlassmorphicStreamCard(
     onOpenMagnetExternal: () -> Unit,
     onCopyMagnet: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -679,7 +709,7 @@ private fun GlassmorphicStreamCard(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = if (stream.isDirectPlayable) "بث مباشر" else "Torrent / Magnet",
+                        text = if (stream.isDirectPlayable) strings.streamsDirectChip else strings.streamsTorrentChip,
                         color = if (stream.isDirectPlayable) SuccessColor else AccentGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -736,7 +766,7 @@ private fun GlassmorphicStreamCard(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "تشغيل الآن",
+                            text = strings.watchNow,
                             color = Color.Black,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -751,7 +781,7 @@ private fun GlassmorphicStreamCard(
                     ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("نسخ Magnet", color = Color.White, fontSize = 12.sp)
+                        Text(strings.copyMagnetLabel, color = Color.White, fontSize = 12.sp)
                     }
                     Button(
                         onClick = onOpenMagnetExternal,
@@ -761,7 +791,7 @@ private fun GlassmorphicStreamCard(
                     ) {
                         Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("فتح خارجياً", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.openExternallyLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -769,7 +799,7 @@ private fun GlassmorphicStreamCard(
     }
 }
 
-private fun openMagnetExternally(context: Context, magnetUri: String) {
+private fun openMagnetExternally(context: Context, magnetUri: String, errorToast: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnetUri)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
@@ -778,14 +808,14 @@ private fun openMagnetExternally(context: Context, magnetUri: String) {
     } catch (_: Exception) {
         Toast.makeText(
             context,
-            "لا يوجد تطبيق تورنت مثبت لفتح رابط Magnet.",
+            errorToast,
             Toast.LENGTH_LONG
         ).show()
     }
 }
 
-private fun copyMagnet(context: Context, text: String) {
+private fun copyMagnet(context: Context, text: String, copiedToast: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText("Magnet URI", text))
-    Toast.makeText(context, "تم نسخ رابط Magnet", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
 }

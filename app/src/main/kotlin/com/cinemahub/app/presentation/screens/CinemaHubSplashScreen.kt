@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemahub.app.R
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.PrimaryRed
 import kotlinx.coroutines.delay
@@ -109,6 +110,7 @@ fun CinemaHubSplashScreen(
     visible: Boolean,
     onFinished: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val logoScale = remember { Animatable(0.70f) }
     val contentAlpha = remember { Animatable(0f) }
     val grainDots = remember {
@@ -311,7 +313,7 @@ fun CinemaHubSplashScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.cinestream_icon_fg),
-                        contentDescription = "شعار CineStream",
+                        contentDescription = strings.splashLogoDescription,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -320,7 +322,7 @@ fun CinemaHubSplashScreen(
                 Spacer(modifier = Modifier.height(22.dp))
 
                 Text(
-                    text = "CineStream",
+                    text = strings.appName,
                     style = TextStyle(
                         brush = Brush.linearGradient(
                             colors = listOf(Color.White, Color(0xFFFFE6A7), AccentGold)
@@ -350,7 +352,7 @@ fun CinemaHubSplashScreen(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "عالم السينما بين يديك",
+                            text = strings.splashTagline,
                             color = Color(0xFFDCE1EE),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,

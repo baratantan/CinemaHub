@@ -12,6 +12,9 @@ import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.data.network.stremio.TrailerInfo
 import com.cinemahub.app.data.repository.MovieRepositoryImpl
 import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.presentation.components.STREAM_FILTER_ALL
+import com.cinemahub.app.presentation.components.STREAM_FILTER_OTHER
+import com.cinemahub.app.ui.localization.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -89,10 +92,10 @@ class MovieDetailViewModel @Inject constructor(
     private val _subtitles = MutableStateFlow<List<StremioSubtitle>>(emptyList())
     val subtitles: StateFlow<List<StremioSubtitle>> = _subtitles.asStateFlow()
 
-    private val _selectedQualityFilter = MutableStateFlow("الكل")
+    private val _selectedQualityFilter = MutableStateFlow(STREAM_FILTER_ALL)
     val selectedQualityFilter: StateFlow<String> = _selectedQualityFilter.asStateFlow()
 
-    private val _selectedAddonFilter = MutableStateFlow("الكل")
+    private val _selectedAddonFilter = MutableStateFlow(STREAM_FILTER_ALL)
     val selectedAddonFilter: StateFlow<String> = _selectedAddonFilter.asStateFlow()
 
     val filteredStreams: StateFlow<List<AddonStream>> = combine(
@@ -102,11 +105,11 @@ class MovieDetailViewModel @Inject constructor(
     ) { streams, qualityFilter, addonFilter ->
         streams.filter { stream ->
             val qualityOk = when (qualityFilter) {
-                "الكل" -> true
-                "أخرى" -> stream.quality !in setOf("4K", "1080p", "720p")
+                STREAM_FILTER_ALL, "الكل", "All" -> true
+                STREAM_FILTER_OTHER, "أخرى", "Other" -> stream.quality !in setOf("4K", "1080p", "720p")
                 else -> stream.quality == qualityFilter
             }
-            val addonOk = addonFilter == "الكل" || stream.addonName == addonFilter
+            val addonOk = addonFilter in setOf(STREAM_FILTER_ALL, "الكل", "All") || stream.addonName == addonFilter
             qualityOk && addonOk
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -206,12 +209,12 @@ class MovieDetailViewModel @Inject constructor(
                         episode = firstEpisode?.episodeNumber
                     )
                 } else {
-                    _streamError.value = "لم يتم العثور على معرّف IMDb ID لهذا العمل في TMDB."
+                    _streamError.value = AppStrings.current().detailsNoImdbId
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "تعذر تحميل تفاصيل العمل."
+                _errorMessage.value = e.message ?: AppStrings.current().detailsLoadError
             } finally {
                 _isLoading.value = false
             }
@@ -284,19 +287,20 @@ class MovieDetailViewModel @Inject constructor(
                 _selectedStream.value = result.streams.firstOrNull { it.isDirectPlayable }
                     ?: result.streams.firstOrNull()
                 if (result.streams.isEmpty()) {
+                    val strings = AppStrings.current()
                     _streamError.value = when {
                         result.queriedStreamAddons == 0 ->
-                            "لا توجد إضافات بث (Stream Addons) مفعّلة. أضف أو فعّل إضافة من مدير الإضافات."
+                            strings.streamsEmptyNoAddonsTitle
                         result.errors.isNotEmpty() ->
-                            "تعذر جلب الروابط: ${result.errors.joinToString(" | ")}"
+                            result.errors.joinToString(" | ")
                         else ->
-                            "لم تُرجع الإضافات المفعّلة أي روابط بث لهذا العمل."
+                            strings.streamsEmptyDefaultTitle
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _streamError.value = e.message ?: "تعذر جلب روابط البث من إضافات Stremio."
+                _streamError.value = e.message ?: AppStrings.current().detailsDefaultError
             } finally {
                 _isLoadingStreams.value = false
             }
@@ -328,5 +332,15 @@ class MovieDetailViewModel @Inject constructor(
         } else {
             movieRepository.addToFavorites(target)
         }
+    }
+
+    fun cancelOngoingLoads() {
+        loadJob?.cancel()
+        episodesJob?.cancel()
+        streamsJob?.cancel()
+        favoriteJob?.cancel()
+        _isLoading.value = false
+        _isLoadingEpisodes.value = false
+        _isLoadingStreams.value = false
     }
 }

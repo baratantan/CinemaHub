@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.cinemahub.app.data.local.dao.StremioAddonDao
+import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.domain.model.StremioAddonEntity
@@ -143,11 +144,18 @@ class StremioAddonRepository @Inject constructor(
     }
 
     suspend fun installAddon(rawUrl: String): Result<StremioAddonEntity> = runCatching {
+        val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
         val (baseUrl, manifestUrl) = normalizeAddonUrl(rawUrl)
-            ?: throw IllegalArgumentException("رابط الإضافة غير صالح. يجب أن يكون رابط https:// أو stremio:// ينتهي بـ manifest.json")
+            ?: throw IllegalArgumentException(
+                if (isArabic) "رابط الإضافة غير صالح. يجب أن يكون رابط https:// أو stremio:// ينتهي بـ manifest.json"
+                else "Invalid add-on URL. Must be an https:// or stremio:// link ending with manifest.json"
+            )
         val manifest = api.getManifest(manifestUrl)
         val addonName = manifest.name?.takeIf(String::isNotBlank)
-            ?: throw IllegalStateException("ملف manifest.json لا يحتوي على اسم إضافة صالح.")
+            ?: throw IllegalStateException(
+                if (isArabic) "ملف manifest.json لا يحتوي على اسم إضافة صالح."
+                else "manifest.json does not contain a valid add-on name."
+            )
         val entity = manifest.toEntity(baseUrl, manifestUrl, fallbackName = addonName)
         manifestCache[baseUrl] = manifest
         addonDao.upsertAddon(entity)
@@ -159,8 +167,9 @@ class StremioAddonRepository @Inject constructor(
     }
 
     suspend fun refreshAddon(baseUrl: String): Result<StremioAddonEntity> = runCatching {
+        val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
         val existing = addonDao.getAddonByBaseUrl(baseUrl)
-            ?: throw IllegalStateException("الإضافة غير موجودة.")
+            ?: throw IllegalStateException(if (isArabic) "الإضافة غير موجودة." else "Add-on not found.")
         val manifest = api.getManifest(existing.manifestUrl)
         val updated = manifest.toEntity(
             baseUrl = existing.baseUrl,
@@ -196,7 +205,13 @@ class StremioAddonRepository @Inject constructor(
     ): StreamFetchResult {
         ensureSeeded()
         val cleanImdbId = imdbId.trim()
-        require(cleanImdbId.isNotBlank()) { "معرّف IMDb ID مطلوب لجلب روابط البث." }
+        require(cleanImdbId.isNotBlank()) {
+            if (CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR) {
+                "معرّف IMDb ID مطلوب لجلب روابط البث."
+            } else {
+                "IMDb ID is required to fetch stream links."
+            }
+        }
 
         val stremioType = when (type.lowercase(Locale.ROOT)) {
             "series", "tv", "anime" -> "series"
@@ -395,7 +410,7 @@ class StremioAddonRepository @Inject constructor(
                                     defaultType = catType,
                                     streamingServerUrl = streamingServerUrl
                                 )
-                                if (channel != null) {
+                                if (channel != null && !isBackupChannelName(channel.name)) {
                                     localChannels += channel
                                     localGenres.addAll(channel.genres)
                                 }
@@ -426,6 +441,7 @@ class StremioAddonRepository @Inject constructor(
         val filteredChannels = collectedChannels
             .distinctBy { "${it.addonBaseUrl}:${it.catalogType}:${it.id}" }
             .filter { ch ->
+                val notBackup = !isBackupChannelName(ch.name)
                 val genreOk = normalizedGenre.isBlank() ||
                     ch.genres.any { it.equals(normalizedGenre, ignoreCase = true) } ||
                     ch.catalogName.equals(normalizedGenre, ignoreCase = true)
@@ -433,7 +449,7 @@ class StremioAddonRepository @Inject constructor(
                     ch.name.contains(normalizedSearch, ignoreCase = true) ||
                     ch.addonName.contains(normalizedSearch, ignoreCase = true) ||
                     ch.genres.any { it.contains(normalizedSearch, ignoreCase = true) }
-                genreOk && searchOk
+                notBackup && genreOk && searchOk
             }
 
         val result = LiveCatalogFetchResult(
@@ -448,6 +464,9 @@ class StremioAddonRepository @Inject constructor(
         }
         return result
     }
+
+    private fun isBackupChannelName(name: String): Boolean =
+        name.trim().endsWith("(BACKUP)", ignoreCase = true)
 
     /**
      * Fetches playable Live TV stream URLs from `/stream/{type}/{channelId}.json` (typically `/stream/tv/{channelId}.json`)
@@ -545,9 +564,13 @@ class StremioAddonRepository @Inject constructor(
 
     suspend fun fetchHomeCatalogs(): List<Movie> {
         ensureSeeded()
+        val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
         val catalogAddons = addonDao.getEnabledAddons().filter { "catalog" in it.resources }
         if (catalogAddons.isEmpty()) {
-            throw StremioDiagnosticException("لا توجد إضافات كتالوج مفعلة. أضف أو فعّل إضافة من مدير الإضافات.")
+            throw StremioDiagnosticException(
+                if (isArabic) "لا توجد إضافات كتالوج مفعلة. أضف أو فعّل إضافة من مدير الإضافات."
+                else "No catalog add-ons enabled. Add or enable one in the Add-ons Manager."
+            )
         }
 
         val results = mutableListOf<Movie>()
@@ -575,9 +598,9 @@ class StremioAddonRepository @Inject constructor(
 
         val distinct = results.distinctBy { "${it.type}:${it.id}" }
         if (distinct.isEmpty()) {
+            val prefix = if (isArabic) "تعذر تحميل الكتالوج من إضافات Stremio." else "Unable to load catalog from Stremio add-ons."
             throw StremioDiagnosticException(
-                "تعذر تحميل الكتالوج من إضافات Stremio." +
-                    if (errors.isNotEmpty()) "\n${errors.joinToString(" | ")}" else ""
+                prefix + if (errors.isNotEmpty()) "\n${errors.joinToString(" | ")}" else ""
             )
         }
         return distinct
@@ -614,6 +637,7 @@ class StremioAddonRepository @Inject constructor(
         ensureSeeded()
         val stremioType = if (type.equals("movie", ignoreCase = true)) "movie" else "series"
         val metaAddons = addonDao.getEnabledAddons().filter { it.supports("meta", stremioType, id) }
+        val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
         for (addon in metaAddons) {
             val url = "${addon.baseUrl}/meta/${segment(stremioType)}/${segment(id)}.json"
             val meta = runCatching { api.getMeta(url).meta }.getOrNull() ?: continue
@@ -623,12 +647,13 @@ class StremioAddonRepository @Inject constructor(
                 val season = video.season ?: return@mapNotNull null
                 val ep = video.episode ?: return@mapNotNull null
                 if (season <= 0) return@mapNotNull null
+                val epFallback = if (isArabic) "الحلقة $ep" else "Episode $ep"
                 EpisodeInfo(
                     seasonNumber = season,
                     episodeNumber = ep,
-                    title = video.title?.ifBlank { video.name.orEmpty() }.orEmpty().ifBlank { "الحلقة $ep" },
+                    title = video.title?.ifBlank { video.name.orEmpty() }.orEmpty().ifBlank { epFallback },
                     overview = video.overview.orEmpty(),
-                    stillUrl = video.thumbnail.orEmpty(),
+                    stillUrl = ImageUrlUtils.upgradeHeroImageUrl(video.thumbnail.orEmpty()),
                     airDate = video.released.orEmpty()
                 )
             }.sortedWith(compareBy(EpisodeInfo::seasonNumber, EpisodeInfo::episodeNumber))
@@ -639,7 +664,7 @@ class StremioAddonRepository @Inject constructor(
                 .map { (seasonNum, eps) ->
                     SeasonInfo(
                         seasonNumber = seasonNum,
-                        name = "الموسم $seasonNum",
+                        name = if (isArabic) "الموسم $seasonNum" else "Season $seasonNum",
                         episodeCount = eps.size
                     )
                 }
@@ -762,8 +787,8 @@ class StremioAddonRepository @Inject constructor(
             title = movieTitle,
             type = type?.takeIf(String::isNotBlank) ?: defaultType,
             description = description.orEmpty(),
-            posterUrl = poster.orEmpty(),
-            backdropUrl = background.orEmpty(),
+            posterUrl = ImageUrlUtils.upgradePosterCardUrl(poster.orEmpty()),
+            backdropUrl = ImageUrlUtils.upgradeHeroImageUrl(background.orEmpty()),
             releaseDate = release,
             rating = ratingVal,
             duration = videos?.size ?: 0,

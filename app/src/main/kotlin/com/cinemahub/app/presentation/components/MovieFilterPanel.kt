@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.ui.localization.LocalAppStrings
 
 private val availableGenres = listOf(
     "الكل", "أكشن", "كوميديا", "دراما", "رعب", "رومانسية", "خيال علمي",
@@ -46,21 +47,22 @@ fun MovieFilterPanel(
     onReset: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("تصفية وفرز", modifier = Modifier.padding(bottom = 4.dp))
+        Text(strings.filterAndSort, modifier = Modifier.padding(bottom = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterDropdown(
-                label = "النوع",
-                value = selectedGenre,
-                options = availableGenres,
+                label = strings.genreLabel,
+                value = strings.translateGenre(selectedGenre),
+                options = availableGenres.map { it to strings.translateGenre(it) },
                 onSelect = onGenreSelected,
                 modifier = Modifier.weight(1f)
             )
             FilterDropdown(
-                label = "الترتيب",
-                value = sortOrder.label,
-                options = MovieSortOrder.values().map { it.label },
-                onSelect = { label -> MovieSortOrder.values().firstOrNull { it.label == label }?.let(onSortOrderChanged) },
+                label = strings.sortLabel,
+                value = strings.movieSortOrderLabel(sortOrder),
+                options = MovieSortOrder.values().map { it to strings.movieSortOrderLabel(it) },
+                onSelect = onSortOrderChanged,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -68,29 +70,29 @@ fun MovieFilterPanel(
             value = year,
             onValueChange = { input -> onYearChanged(input.filter(Char::isDigit).take(4)) },
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            label = { Text("سنة الإنتاج") },
-            placeholder = { Text("مثال: 2024") },
+            label = { Text(strings.productionYear) },
+            placeholder = { Text(strings.productionYearPlaceholder) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
-        Text("الحد الأدنى للتقييم: ${String.format("%.1f", minimumRating)} / 10")
+        Text(strings.formatMinRating(minimumRating))
         Slider(
             value = minimumRating,
             onValueChange = onMinimumRatingChanged,
             valueRange = 0f..10f,
             steps = 19
         )
-        TextButton(onClick = onReset) { Text("مسح عوامل التصفية") }
+        TextButton(onClick = onReset) { Text(strings.clearFilters) }
     }
 }
 
 @Composable
-private fun FilterDropdown(
+private fun <T> FilterDropdown(
     label: String,
     value: String,
-    options: List<String>,
-    onSelect: (String) -> Unit,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -99,11 +101,11 @@ private fun FilterDropdown(
             Text("$label: $value")
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
+            options.forEach { (key, displayLabel) ->
                 DropdownMenuItem(
-                    text = { Text(option) },
+                    text = { Text(displayLabel) },
                     onClick = {
-                        onSelect(option)
+                        onSelect(key)
                         expanded = false
                     }
                 )
@@ -121,7 +123,8 @@ fun filterAndSortMovies(
 ): List<Movie> {
     val requestedYear = year.toIntOrNull()?.takeIf { year.length == 4 }
     val filtered = movies.filter { movie ->
-        val matchesGenre = genre == "الكل" || movie.genre.any { it.contains(genre, ignoreCase = true) }
+        val matchesGenre = genre == "الكل" || genre.equals("All", ignoreCase = true) ||
+            movie.genre.any { it.contains(genre, ignoreCase = true) }
         val movieYear = Regex("\\d{4}").find(movie.releaseDate)?.value?.toIntOrNull()
         val matchesYear = requestedYear == null || movieYear == requestedYear
         matchesGenre && matchesYear && movie.rating >= minimumRating

@@ -38,10 +38,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.domain.model.WatchHistory
 import com.cinemahub.app.presentation.components.formatRemainingTime
 import com.cinemahub.app.presentation.viewmodel.WatchHistoryViewModel
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
@@ -55,6 +60,7 @@ fun WatchHistoryScreen(
     viewModel: WatchHistoryViewModel = hiltViewModel(),
     onItemClick: (WatchHistory) -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
     val watchHistory by viewModel.watchHistory.collectAsState()
 
     if (watchHistory.isEmpty()) {
@@ -62,10 +68,26 @@ fun WatchHistoryScreen(
             Modifier
                 .fillMaxSize()
                 .background(BackgroundPrimary)
+                .padding(horizontal = 32.dp)
                 .padding(bottom = 100.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("لا توجد عناصر مشاهدة", color = TextSecondary)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = strings.historyEmptyTitle,
+                    color = TextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = strings.historyEmptySubtitle,
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            }
         }
     } else {
         LazyColumn(
@@ -102,11 +124,22 @@ fun WatchHistoryScreen(
                                 .height(78.dp)
                                 .clip(RoundedCornerShape(12.dp))
                         ) {
+                            val context = LocalContext.current
                             AsyncImage(
-                                model = history.backdropUrl.ifBlank { history.posterUrl },
+                                model = ImageRequest.Builder(context)
+                                    .data(
+                                        ImageUrlUtils.upgradeThumbnailUrl(
+                                            history.backdropUrl.ifBlank { history.posterUrl }
+                                        )
+                                    )
+                                    .size(340, 195)
+                                    .precision(Precision.INEXACT)
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = history.title,
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter
                             )
                             Icon(
                                 imageVector = Icons.Filled.PlayArrow,

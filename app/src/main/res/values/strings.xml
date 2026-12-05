@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App Name -->
-    <string name="app_name">CineStream</string>
+    <string name="app_name">CinemaHub</string>
     <string name="app_tagline">تطبيق لمشاهدة الأفلام والمسلسلات</string>
 
     <!-- Navigation -->
@@ -75,7 +75,7 @@
     <!-- Genres -->
     <string name="genre_action">أكشن</string>
     <string name="genre_comedy">كوميديا</string>
-    <string name="genre_drama">درама</string>
+    <string name="genre_drama">دراما</string>
     <string name="genre_horror">رعب</string>
     <string name="genre_romance">رومانسية</string>
     <string name="genre_scifi">خيال علمي</string>
@@ -138,7 +138,7 @@
     <string name="date_weeks_ago">منذ %1$d أسابيع</string>
 
     <!-- About -->
-    <string name="about_title">عن CineStream</string>
+    <string name="about_title">عن CinemaHub</string>
     <string name="about_description">تطبيق لمشاهدة الأفلام والمسلسلات بجودة عالية وسهولة في الاستخدام</string>
     <string name="about_developer">المطور: Baratan</string>
     <string name="about_version_format">الإصدار: %1$s</string>

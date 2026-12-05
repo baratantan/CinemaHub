@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,13 +38,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextSecondary
 
@@ -63,12 +61,12 @@ fun CinemaHubBottomNavigation(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Ordered explicitly from Right to Left in RTL layout: الرئيسية، بحث، الإضافات، المكتبة
+    val strings = LocalAppStrings.current
     val items = listOf(
-        BottomNavItem("الرئيسية", Icons.Filled.Home, Icons.Outlined.Home, "home", "nav_home"),
-        BottomNavItem("بحث", Icons.Filled.Search, Icons.Filled.Search, "search", "nav_search"),
-        BottomNavItem("الإضافات", Icons.Filled.Extension, Icons.Outlined.Extension, "addons_manager", "nav_addons"),
-        BottomNavItem("المكتبة", Icons.Filled.Bookmarks, Icons.Outlined.Bookmarks, "library", "nav_library")
+        BottomNavItem(strings.navHome, Icons.Filled.Home, Icons.Outlined.Home, "home", "nav_home"),
+        BottomNavItem(strings.navSearch, Icons.Filled.Search, Icons.Filled.Search, "search", "nav_search"),
+        BottomNavItem(strings.navAddons, Icons.Filled.Extension, Icons.Outlined.Extension, "addons_manager", "nav_addons"),
+        BottomNavItem(strings.navLibrary, Icons.Filled.Bookmarks, Icons.Outlined.Bookmarks, "library", "nav_library")
     )
 
     val pillShape = RoundedCornerShape(50)
@@ -114,9 +112,8 @@ fun CinemaHubBottomNavigation(
                     )
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -181,7 +178,6 @@ fun CinemaHubBottomNavigation(
                                 }
                             }
                         }
-                    }
                 }
             }
         }

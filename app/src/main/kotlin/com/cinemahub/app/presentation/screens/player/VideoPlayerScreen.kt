@@ -23,7 +23,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,15 +41,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -73,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -82,6 +83,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,13 +92,21 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -113,14 +124,19 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
+import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.presentation.viewmodel.PlayerViewModel
 import com.cinemahub.app.presentation.viewmodel.WatchHistoryViewModel
+import com.cinemahub.app.ui.localization.AppStrings
+import com.cinemahub.app.ui.localization.LocalAppStrings
+import com.cinemahub.app.ui.localization.directionalBackIcon
 import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.BackgroundTertiary
 import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private data class SubtitleTrackOption(
@@ -154,6 +170,7 @@ fun VideoPlayerScreen(
     historyViewModel: WatchHistoryViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel()
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     val activity = context as? Activity
 
@@ -223,14 +240,45 @@ fun VideoPlayerScreen(
     var subtitleTrackOptions by remember { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
     var subtitlesDisabled by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showSubtitleSettingsDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showEpisodesDrawer by remember { mutableStateOf(false) }
     var showChannelsDrawer by remember { mutableStateOf(false) }
+    var isScreenLocked by remember { mutableStateOf(false) }
+    var showUnlockPrompt by remember { mutableStateOf(false) }
+    var unlockPromptToken by remember { mutableIntStateOf(0) }
     var resumeApplied by remember(currentVideoUrl) { mutableStateOf(false) }
+
+    val coroutineScope = rememberCoroutineScope()
+    val savedSubtitlePrefs by CinemaHubPreferences.observeSubtitleStyle(context)
+        .collectAsState(initial = CinemaHubPreferences.SubtitleStyleData())
+    val subtitleStyle = remember(savedSubtitlePrefs) {
+        PlayerSubtitleStyle.fromPrefs(savedSubtitlePrefs)
+    }
+
+    val currentView = LocalView.current
+    val shouldKeepScreenOn = isPlaying || (isBuffering && playbackError == null)
+    DisposableEffect(currentView, shouldKeepScreenOn) {
+        currentView.keepScreenOn = shouldKeepScreenOn
+        onDispose {
+            currentView.keepScreenOn = false
+        }
+    }
+
+    val gestureState = rememberPlayerGestureState(activity)
+
+    LaunchedEffect(isScreenLocked, showUnlockPrompt, unlockPromptToken) {
+        if (isScreenLocked && showUnlockPrompt) {
+            delay(2_500L)
+            showUnlockPrompt = false
+        }
+    }
 
     val seasons by playerViewModel.seasons.collectAsState()
     val selectedSeason by playerViewModel.selectedSeason.collectAsState()
-    val episodes by playerViewModel.episodes.collectAsState()
+    val episodes by playerViewModel.filteredEpisodes.collectAsState()
+    val seriesBackdropUrl by playerViewModel.seriesBackdropUrl.collectAsState()
+    val seriesPosterUrl by playerViewModel.seriesPosterUrl.collectAsState()
     val isLoadingEpisodes by playerViewModel.isLoadingEpisodes.collectAsState()
     val liveChannels by playerViewModel.filteredChannels.collectAsState()
     val channelSearchQuery by playerViewModel.channelSearchQuery.collectAsState()
@@ -254,11 +302,11 @@ fun VideoPlayerScreen(
         }
     }
 
-    val resizeModes = remember {
+    val resizeModes = remember(strings) {
         listOf(
-            AspectRatioFrameLayout.RESIZE_MODE_FIT to "ملاءمة",
-            AspectRatioFrameLayout.RESIZE_MODE_FILL to "ملء",
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "تكبير"
+            AspectRatioFrameLayout.RESIZE_MODE_FIT to strings.playerAspectFit,
+            AspectRatioFrameLayout.RESIZE_MODE_FILL to strings.playerAspectFill,
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to strings.playerAspectZoom
         )
     }
 
@@ -275,116 +323,141 @@ fun VideoPlayerScreen(
             localSubtitles = localSubtitles + StremioSubtitle(
                 id = "local_${System.currentTimeMillis()}",
                 url = uri.toString(),
-                lang = "ملف محلي",
-                addonName = "ملف خارجي"
+                lang = strings.playerLocalFileLabel,
+                addonName = if (strings.isRtl) "ملف خارجي" else "External"
             )
             subtitlesDisabled = false
         }
     }
 
-    val player = remember(activeStreamUrl, isUrlAllowed, activeRequestHeaders) {
-        if (!isUrlAllowed) {
-            null
-        } else {
+    val httpDataSourceFactory = remember {
+        DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(25_000)
+    }
+
+    val exoPlayer = remember(context) {
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+    }
+    val canPrepareStream = isUrlAllowed && !isMagnetOnly
+    val player: ExoPlayer? = if (canPrepareStream) exoPlayer else null
+
+    val latestIsLiveMode by rememberUpdatedState(isLiveMode)
+    val latestPlayableCandidates by rememberUpdatedState(playableCandidates)
+    val latestActiveCandidateIndex by rememberUpdatedState(activeCandidateIndex)
+    val latestForceHlsMime by rememberUpdatedState(forceHlsMime)
+    val latestMovieId by rememberUpdatedState(movieId)
+    val latestActiveStreamUrl by rememberUpdatedState(activeStreamUrl)
+    val latestIsMagnetOnly by rememberUpdatedState(isMagnetOnly)
+    val latestCurrentTitle by rememberUpdatedState(currentTitle)
+    val latestCurrentPosterUrl by rememberUpdatedState(currentPosterUrl)
+    val latestCurrentBackdropUrl by rememberUpdatedState(currentBackdropUrl)
+    val latestCurrentEpisodeLabel by rememberUpdatedState(currentEpisodeLabel)
+    val latestItemType by rememberUpdatedState(itemType)
+    val latestActivity by rememberUpdatedState(activity)
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                isBuffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
+                    duration = exoPlayer.duration.coerceAtLeast(0L)
+                    detectedLiveWindow = exoPlayer.isCurrentMediaItemLive
+                }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                detectedLiveWindow = exoPlayer.isCurrentMediaItemLive
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                subtitleTrackOptions = extractSubtitleTracks(tracks)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (latestIsLiveMode && !latestForceHlsMime && (
+                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+                        )
+                ) {
+                    forceHlsMime = true
+                    playbackError = null
+                    return
+                }
+                if (latestActiveCandidateIndex + 1 < latestPlayableCandidates.size) {
+                    activeCandidateIndex = latestActiveCandidateIndex + 1
+                    playbackError = null
+                    return
+                }
+                isPlaying = false
+                isBuffering = false
+                playbackError = "${AppStrings.current().playerErrorTitle} (${error.errorCodeName})"
+            }
+        }
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                if (exoPlayer.isPlaying) {
+                    exoPlayer.pause()
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        onDispose {
+            if (!latestIsLiveMode && latestMovieId.isNotBlank() && latestActiveStreamUrl.isNotBlank() && !latestIsMagnetOnly) {
+                historyViewModel.saveProgress(
+                    latestMovieId,
+                    latestCurrentTitle,
+                    latestActiveStreamUrl,
+                    exoPlayer.currentPosition,
+                    exoPlayer.duration,
+                    latestCurrentPosterUrl,
+                    latestItemType,
+                    latestCurrentBackdropUrl,
+                    latestCurrentEpisodeLabel
+                )
+            }
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            exoPlayer.removeListener(listener)
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            exoPlayer.release()
+            playerViewModel.cancelOngoingLoads()
+            latestActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(activeStreamUrl, activeRequestHeaders, allSubtitles, forceHlsMime, isLiveMode, isUrlAllowed, isMagnetOnly) {
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        if (!isUrlAllowed || isMagnetOnly) {
+            return@LaunchedEffect
+        }
+        try {
             val defaultUa = activeRequestHeaders["User-Agent"]
                 ?: activeRequestHeaders["user-agent"]
                 ?: "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(defaultUa)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(25_000)
-                .apply {
-                    if (activeRequestHeaders.isNotEmpty()) {
-                        setDefaultRequestProperties(activeRequestHeaders)
-                    }
-                }
-            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-            val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-            ExoPlayer.Builder(context)
-                .setMediaSourceFactory(mediaSourceFactory)
-                .build()
-        }
-    }
+            httpDataSourceFactory.setUserAgent(defaultUa)
+            httpDataSourceFactory.setDefaultRequestProperties(activeRequestHeaders)
 
-    DisposableEffect(player, activity) {
-        if (player == null) {
-            onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        } else {
-            val listener = object : Player.Listener {
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                }
-
-                override fun onRenderedFirstFrame() {
-                    hasRenderedFirstFrame = true
-                }
-
-                override fun onPlaybackStateChanged(state: Int) {
-                    isBuffering = state == Player.STATE_BUFFERING
-                    if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
-                        duration = player.duration.coerceAtLeast(0L)
-                        detectedLiveWindow = player.isCurrentMediaItemLive
-                    }
-                }
-
-                override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                    detectedLiveWindow = player.isCurrentMediaItemLive
-                }
-
-                override fun onTracksChanged(tracks: Tracks) {
-                    subtitleTrackOptions = extractSubtitleTracks(tracks)
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    if (isLiveMode && !forceHlsMime && (
-                            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-                                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
-                            )
-                    ) {
-                        forceHlsMime = true
-                        playbackError = null
-                        return
-                    }
-                    if (activeCandidateIndex + 1 < playableCandidates.size) {
-                        activeCandidateIndex += 1
-                        playbackError = null
-                        return
-                    }
-                    isPlaying = false
-                    isBuffering = false
-                    playbackError = "تعذر تشغيل هذا البث (${error.errorCodeName}). تحقق من الرابط أو جرّب مصدراً آخر."
-                }
-            }
-            player.addListener(listener)
-            onDispose {
-                if (!isLiveMode && movieId.isNotBlank() && activeStreamUrl.isNotBlank() && !isMagnetOnly) {
-                    historyViewModel.saveProgress(
-                        movieId,
-                        currentTitle,
-                        activeStreamUrl,
-                        player.currentPosition,
-                        player.duration,
-                        currentPosterUrl,
-                        itemType,
-                        currentBackdropUrl,
-                        currentEpisodeLabel
-                    )
-                }
-                player.removeListener(listener)
-                player.release()
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-        }
-    }
-
-    LaunchedEffect(player, activeStreamUrl, allSubtitles, forceHlsMime, isLiveMode) {
-        if (player == null) return@LaunchedEffect
-        try {
             val savedPos = if (isLiveMode || skipInitialResume) {
                 0L
             } else if (resumeApplied) {
-                player.currentPosition.coerceAtLeast(0L)
+                exoPlayer.currentPosition.coerceAtLeast(0L)
             } else if (movieId.isNotBlank()) {
                 historyViewModel.resumePositionMillis(movieId, itemType)
             } else {
@@ -397,7 +470,7 @@ fun VideoPlayerScreen(
                 val label = listOfNotNull(
                     sub.lang?.takeIf(String::isNotBlank),
                     sub.addonName?.takeIf(String::isNotBlank)
-                ).joinToString(" • ").ifBlank { "ترجمة" }
+                ).joinToString(" • ").ifBlank { strings.playerSubtitlesLabel }
 
                 MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
                     .setMimeType(mimeType)
@@ -430,15 +503,15 @@ fun VideoPlayerScreen(
                 )
             }
 
-            player.setMediaItem(mediaItemBuilder.build())
-            player.prepare()
+            exoPlayer.setMediaItem(mediaItemBuilder.build())
+            exoPlayer.prepare()
             if (savedPos > 0L && !isLiveMode) {
-                player.seekTo(savedPos)
+                exoPlayer.seekTo(savedPos)
             }
             resumeApplied = true
-            player.playWhenReady = true
+            exoPlayer.playWhenReady = true
         } catch (_: Exception) {
-            playbackError = "تعذر تهيئة مشغل الوسائط."
+            playbackError = strings.playerErrorTitle
         }
     }
 
@@ -475,7 +548,7 @@ fun VideoPlayerScreen(
         AlertDialog(
             onDismissRequest = { showSubtitleDialog = false },
             containerColor = BackgroundSecondary,
-            title = { Text("الترجمة (Subtitles)", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text(strings.playerSubtitlesSheetTitle, color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.fillMaxWidth()) {
                     LazyColumn(modifier = Modifier.fillMaxWidth().height(240.dp)) {
@@ -494,7 +567,7 @@ fun VideoPlayerScreen(
                                     .padding(vertical = 10.dp, horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("إيقاف الترجمة", color = TextPrimary, modifier = Modifier.weight(1f))
+                                Text(strings.playerDisableSubtitles, color = TextPrimary, modifier = Modifier.weight(1f))
                                 if (subtitlesDisabled) {
                                     Icon(Icons.Filled.Check, contentDescription = null, tint = PrimaryRed)
                                 }
@@ -503,7 +576,11 @@ fun VideoPlayerScreen(
                         if (subtitleTrackOptions.isEmpty()) {
                             item {
                                 Text(
-                                    text = "لا توجد مسارات ترجمة محملة حالياً. يمكنك اختيار ملف ترجمة من جهازك أدناه.",
+                                    text = if (strings.isRtl) {
+                                        "لا توجد مسارات ترجمة محملة حالياً. يمكنك اختيار ملف ترجمة من جهازك أدناه."
+                                    } else {
+                                        "No subtitle tracks loaded yet. You can open a subtitle file from your device below."
+                                    },
                                     color = TextSecondary,
                                     fontSize = 13.sp,
                                     modifier = Modifier.padding(8.dp)
@@ -551,15 +628,46 @@ fun VideoPlayerScreen(
                     ) {
                         Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = PrimaryRed)
                         Spacer(Modifier.width(6.dp))
-                        Text("اختيار ملف ترجمة (.srt / .vtt)", color = TextPrimary)
+                        Text(strings.playerOpenSubtitleFile, color = TextPrimary)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            showSubtitleDialog = false
+                            showSubtitleSettingsDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("subtitle_dialog_open_appearance")
+                    ) {
+                        Icon(Icons.Filled.FormatSize, contentDescription = null, tint = PrimaryRed)
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.subtitleSettingsTitle, color = TextPrimary)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showSubtitleDialog = false }) {
-                    Text("إغلاق", color = PrimaryRed)
+                    Text(strings.close, color = PrimaryRed)
                 }
             }
+        )
+    }
+
+    if (showSubtitleSettingsDialog && player != null) {
+        SubtitleCustomizationDialog(
+            currentStyle = subtitleStyle,
+            onUpdateStyle = { updated ->
+                coroutineScope.launch {
+                    CinemaHubPreferences.setSubtitleStyle(
+                        context = context,
+                        sizeName = updated.size.name,
+                        colorName = updated.color.name,
+                        backgroundName = updated.background.name
+                    )
+                }
+            },
+            onDismiss = { showSubtitleSettingsDialog = false }
         )
     }
 
@@ -568,7 +676,7 @@ fun VideoPlayerScreen(
         AlertDialog(
             onDismissRequest = { showSpeedDialog = false },
             containerColor = BackgroundSecondary,
-            title = { Text("سرعة التشغيل", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text(strings.playerSpeedLabel, color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     speeds.forEach { speed ->
@@ -593,7 +701,7 @@ fun VideoPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSpeedDialog = false }) {
-                    Text("إغلاق", color = PrimaryRed)
+                    Text(strings.close, color = PrimaryRed)
                 }
             }
         )
@@ -603,10 +711,6 @@ fun VideoPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { controlsVisible = !controlsVisible }
     ) {
         if (player != null) {
             val activeResizeMode = resizeModes[resizeModeIndex].first
@@ -618,12 +722,17 @@ fun VideoPlayerScreen(
                         useController = false
                         resizeMode = activeResizeMode
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        applySubtitleStyleToView(subtitleView, subtitleStyle)
                         layoutParams = ViewGroup.LayoutParams(-1, -1)
                     }
                 },
                 update = {
                     it.player = player
                     it.resizeMode = activeResizeMode
+                    applySubtitleStyleToView(it.subtitleView, subtitleStyle)
+                },
+                onRelease = {
+                    it.player = null
                 }
             )
         }
@@ -638,9 +747,47 @@ fun VideoPlayerScreen(
             isLiveMode = isLiveMode
         )
 
+        // Touch Gesture Capture Layer (above video/backdrop, below transport controls & drawers)
+        PlayerGestureCaptureSurface(
+            gestureState = gestureState,
+            enabled = !isScreenLocked &&
+                !showEpisodesDrawer &&
+                !showChannelsDrawer &&
+                !showSubtitleDialog &&
+                !showSubtitleSettingsDialog &&
+                !showSpeedDialog &&
+                !isMagnetOnly &&
+                isUrlAllowed &&
+                playbackError == null,
+            canSeek = !isLiveMode && canPrepareStream && playbackError == null,
+            durationMs = duration,
+            getCurrentPositionMs = { exoPlayer.currentPosition.coerceAtLeast(0L) },
+            onSingleTap = { controlsVisible = !controlsVisible },
+            onDoubleTapSeek = { deltaMs ->
+                val active = player ?: return@PlayerGestureCaptureSurface
+                val basePos = active.currentPosition.coerceAtLeast(0L)
+                val rawTarget = (basePos + deltaMs).coerceAtLeast(0L)
+                val clamped = if (duration > 0L) rawTarget.coerceAtMost(duration) else rawTarget
+                active.seekTo(clamped)
+                currentPosition = clamped
+            },
+            onHorizontalSeekCommit = { targetMs ->
+                val active = player ?: return@PlayerGestureCaptureSurface
+                val clamped = if (duration > 0L) targetMs.coerceIn(0L, duration) else targetMs.coerceAtLeast(0L)
+                active.seekTo(clamped)
+                currentPosition = clamped
+            },
+            onVolumeUnmuteIfNeeded = {
+                if (isMuted) {
+                    isMuted = false
+                    exoPlayer.volume = 1f
+                }
+            }
+        )
+
         // Top Bar
         AnimatedVisibility(
-            visible = controlsVisible || !isUrlAllowed || playbackError != null || !hasRenderedFirstFrame,
+            visible = !isScreenLocked && (controlsVisible || !isUrlAllowed || playbackError != null || !hasRenderedFirstFrame),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -672,10 +819,10 @@ fun VideoPlayerScreen(
                     },
                     modifier = Modifier.testTag("player_back_button")
                 ) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "رجوع", tint = Color.White)
+                    Icon(directionalBackIcon(), contentDescription = strings.back, tint = Color.White)
                 }
                 Text(
-                    text = currentTitle.ifBlank { "مشغل CineStream" },
+                    text = currentTitle.ifBlank { strings.playerFallbackTitle },
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -706,12 +853,12 @@ fun VideoPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.LiveTv,
-                                contentDescription = "القنوات",
+                                contentDescription = strings.playerChannelsButton,
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "القنوات",
+                                text = strings.playerChannelsButton,
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -741,12 +888,12 @@ fun VideoPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.VideoLibrary,
-                                contentDescription = "الحلقات",
+                                contentDescription = strings.playerEpisodesButton,
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "الحلقات",
+                                text = strings.playerEpisodesButton,
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -763,7 +910,7 @@ fun VideoPlayerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Subtitles,
-                                contentDescription = "الترجمة",
+                                contentDescription = strings.playerSubtitlesLabel,
                                 tint = if (allSubtitles.isNotEmpty() || subtitleTrackOptions.isNotEmpty()) PrimaryRed else Color.White
                             )
                         }
@@ -771,14 +918,14 @@ fun VideoPlayerScreen(
                             onClick = { showSpeedDialog = true },
                             modifier = Modifier.testTag("player_speed_button")
                         ) {
-                            Icon(Icons.Filled.Speed, contentDescription = "السرعة", tint = Color.White)
+                            Icon(Icons.Filled.Speed, contentDescription = strings.playerSpeedLabel, tint = Color.White)
                         }
                     }
                     IconButton(
                         onClick = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size },
                         modifier = Modifier.testTag("player_resize_button")
                     ) {
-                        Icon(Icons.Filled.AspectRatio, contentDescription = "نسبة العرض", tint = Color.White)
+                        Icon(Icons.Filled.AspectRatio, contentDescription = strings.playerAspectSheetTitle, tint = Color.White)
                     }
                     IconButton(
                         onClick = {
@@ -793,7 +940,7 @@ fun VideoPlayerScreen(
                     ) {
                         Icon(
                             if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                            contentDescription = "ملء الشاشة",
+                            contentDescription = if (strings.isRtl) "ملء الشاشة" else "Fullscreen",
                             tint = Color.White
                         )
                     }
@@ -802,7 +949,7 @@ fun VideoPlayerScreen(
         }
 
         // Persistent subtle LIVE corner badge when top controls fade out
-        if (isLiveMode && !controlsVisible && playbackError == null && !showChannelsDrawer) {
+        if (isLiveMode && !controlsVisible && !isScreenLocked && playbackError == null && !showChannelsDrawer) {
             LiveBadgePill(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -824,13 +971,17 @@ fun VideoPlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "رابط Torrent / Magnet",
+                        text = strings.streamsTorrentChip,
                         color = TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "هذا المصدر يعتمد على بروتوكول Magnet P2P. يمكنك فتحه في تطبيق تورنت خارجي أو ربط Stremio Streaming Server في الإعدادات لتشغيله مباشرة.",
+                        text = if (strings.isRtl) {
+                            "هذا المصدر يعتمد على بروتوكول Magnet P2P. يمكنك فتحه في تطبيق تورنت خارجي أو ربط Stremio Streaming Server في الإعدادات لتشغيله مباشرة."
+                        } else {
+                            "This source uses Magnet P2P. Open it in an external torrent app or configure a Stremio Streaming Server in Settings for direct playback."
+                        },
                         color = TextSecondary,
                         fontSize = 13.sp
                     )
@@ -838,24 +989,24 @@ fun VideoPlayerScreen(
                         OutlinedButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             clipboard?.setPrimaryClip(ClipData.newPlainText("Magnet URI", magnetUri ?: activeStreamUrl))
-                            Toast.makeText(context, "تم نسخ رابط Magnet", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, strings.magnetCopiedToast, Toast.LENGTH_SHORT).show()
                         }) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = TextPrimary)
                             Spacer(Modifier.width(6.dp))
-                            Text("نسخ", color = TextPrimary)
+                            Text(strings.copyMagnetLabel, color = TextPrimary)
                         }
                         Button(
                             onClick = {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnetUri ?: activeStreamUrl))
                                 runCatching { context.startActivity(intent) }.onFailure {
-                                    Toast.makeText(context, "لا يوجد تطبيق مثبت لفتح Magnet", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, strings.torrentAppMissingToast, Toast.LENGTH_LONG).show()
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
                         ) {
                             Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = Color.White)
                             Spacer(Modifier.width(6.dp))
-                            Text("فتح خارجياً", color = Color.White)
+                            Text(strings.openExternallyLabel, color = Color.White)
                         }
                     }
                 }
@@ -867,7 +1018,7 @@ fun VideoPlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = playbackError ?: "رابط البث غير صالح أو غير مدعوم.",
+                    text = playbackError ?: strings.playerErrorTitle,
                     color = Color.White
                 )
                 if (isUrlAllowed) {
@@ -882,7 +1033,7 @@ fun VideoPlayerScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
                     ) {
-                        Text("إعادة المحاولة", color = Color.White)
+                        Text(strings.retry, color = Color.White)
                     }
                 }
             }
@@ -897,7 +1048,13 @@ fun VideoPlayerScreen(
 
             // Center transport buttons (once video frame is visible)
             AnimatedVisibility(
-                visible = controlsVisible && hasRenderedFirstFrame && !isBuffering && !showEpisodesDrawer && !showChannelsDrawer,
+                visible = !isScreenLocked &&
+                    controlsVisible &&
+                    hasRenderedFirstFrame &&
+                    !isBuffering &&
+                    !showEpisodesDrawer &&
+                    !showChannelsDrawer &&
+                    gestureState.hudState == GestureHudState.Hidden,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.Center)
@@ -917,7 +1074,7 @@ fun VideoPlayerScreen(
                                 .size(52.dp)
                                 .background(Color.Black.copy(alpha = 0.55f), CircleShape)
                         ) {
-                            Icon(Icons.Filled.Replay10, contentDescription = "ترجيع 10 ثوانٍ", tint = Color.White)
+                            Icon(Icons.Filled.Replay10, contentDescription = strings.playerRewindDesc, tint = Color.White)
                         }
                     }
                     IconButton(
@@ -931,7 +1088,7 @@ fun VideoPlayerScreen(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "إيقاف مؤقت" else "تشغيل",
+                            contentDescription = if (isPlaying) strings.playerPauseDesc else strings.playerPlayDesc,
                             tint = Color.White,
                             modifier = Modifier.size(34.dp)
                         )
@@ -948,7 +1105,7 @@ fun VideoPlayerScreen(
                                 .size(52.dp)
                                 .background(Color.Black.copy(alpha = 0.55f), CircleShape)
                         ) {
-                            Icon(Icons.Filled.Forward10, contentDescription = "تقديم 10 ثوانٍ", tint = Color.White)
+                            Icon(Icons.Filled.Forward10, contentDescription = strings.playerForwardDesc, tint = Color.White)
                         }
                     }
                 }
@@ -956,7 +1113,7 @@ fun VideoPlayerScreen(
 
             // Bottom seek bar
             AnimatedVisibility(
-                visible = controlsVisible && !showEpisodesDrawer && !showChannelsDrawer,
+                visible = !isScreenLocked && controlsVisible && !showEpisodesDrawer && !showChannelsDrawer,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -969,21 +1126,23 @@ fun VideoPlayerScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     if (!isLiveMode) {
-                        Slider(
-                            value = if (duration > 0L) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                            onValueChange = { fraction ->
-                                if (duration > 0L) {
-                                    currentPosition = (fraction * duration).toLong()
-                                    player?.seekTo(currentPosition)
-                                }
-                            },
-                            enabled = duration > 0L,
-                            colors = SliderDefaults.colors(
-                                thumbColor = PrimaryRed,
-                                activeTrackColor = PrimaryRed,
-                                inactiveTrackColor = BackgroundTertiary
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Slider(
+                                value = if (duration > 0L) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                                onValueChange = { fraction ->
+                                    if (duration > 0L) {
+                                        currentPosition = (fraction * duration).toLong()
+                                        player?.seekTo(currentPosition)
+                                    }
+                                },
+                                enabled = duration > 0L,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = PrimaryRed,
+                                    activeTrackColor = PrimaryRed,
+                                    inactiveTrackColor = BackgroundTertiary
+                                )
                             )
-                        )
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -992,14 +1151,14 @@ fun VideoPlayerScreen(
                         IconButton(onClick = { player?.let { if (it.isPlaying) it.pause() else it.play() } }) {
                             Icon(
                                 if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = "تشغيل أو إيقاف",
+                                contentDescription = if (isPlaying) strings.playerPauseDesc else strings.playerPlayDesc,
                                 tint = Color.White
                             )
                         }
                         if (isLiveMode) {
                             TextButton(onClick = { player?.seekToDefaultPosition() }) {
                                 Text(
-                                    text = "• بث مباشر",
+                                    text = "• ${strings.playerDirectLiveBadge}",
                                     color = PrimaryRed,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -1011,6 +1170,7 @@ fun VideoPlayerScreen(
                                 text = "${formatTime(currentPosition)} / ${formatTime(duration)}",
                                 color = Color.White,
                                 fontSize = 13.sp,
+                                style = TextStyle(textDirection = TextDirection.Ltr),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1020,13 +1180,45 @@ fun VideoPlayerScreen(
                             fontSize = 11.sp,
                             modifier = Modifier.padding(end = 6.dp)
                         )
+                        if (!isLiveMode && player != null) {
+                            IconButton(
+                                onClick = { showSubtitleSettingsDialog = true },
+                                modifier = Modifier.testTag("player_subtitle_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FormatSize,
+                                    contentDescription = strings.subtitleSettingsTitle,
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                isScreenLocked = true
+                                controlsVisible = false
+                                showSubtitleDialog = false
+                                showSubtitleSettingsDialog = false
+                                showSpeedDialog = false
+                                showEpisodesDrawer = false
+                                showChannelsDrawer = false
+                                showUnlockPrompt = true
+                                unlockPromptToken += 1
+                            },
+                            modifier = Modifier.testTag("player_lock_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = strings.playerLockDesc,
+                                tint = Color.White
+                            )
+                        }
                         IconButton(onClick = {
                             isMuted = !isMuted
                             player?.volume = if (isMuted) 0f else 1f
                         }) {
                             Icon(
                                 if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                                contentDescription = "الصوت",
+                                contentDescription = strings.gestureVolume,
                                 tint = Color.White
                             )
                         }
@@ -1034,6 +1226,24 @@ fun VideoPlayerScreen(
                 }
             }
         }
+
+        // Visual Gesture HUD & Double-Tap Seek Ripples (above video/controls, below side drawers)
+        PlayerGestureFeedbackOverlay(gestureState = gestureState)
+
+        // Screen Lock Overlay (intercepts all touches & shows small unlock button on tap)
+        PlayerScreenLockOverlay(
+            locked = isScreenLocked,
+            showUnlockPrompt = showUnlockPrompt,
+            onScreenTap = {
+                showUnlockPrompt = !showUnlockPrompt
+                unlockPromptToken += 1
+            },
+            onUnlock = {
+                isScreenLocked = false
+                showUnlockPrompt = false
+                controlsVisible = true
+            }
+        )
 
         // Quick Episodes Overlay Drawer (Series & Anime)
         EpisodesPlayerDrawer(
@@ -1043,12 +1253,16 @@ fun VideoPlayerScreen(
             episodes = episodes,
             currentSeasonNumber = currentSeasonNumber,
             currentEpisodeNumber = currentEpisodeNumber,
+            seriesBackdropUrl = seriesBackdropUrl.ifBlank { currentBackdropUrl },
+            seriesPosterUrl = seriesPosterUrl.ifBlank { currentPosterUrl },
             isLoadingEpisodes = isLoadingEpisodes,
             isSwitching = isSwitchingSource,
             switchError = switchError,
             onSelectSeason = playerViewModel::selectSeason,
             onSelectEpisode = { episode ->
                 playerViewModel.switchToEpisode(episode) { switched ->
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
                     skipInitialResume = true
                     hasRenderedFirstFrame = false
                     playbackError = null
@@ -1082,6 +1296,8 @@ fun VideoPlayerScreen(
             onSearchChange = playerViewModel::updateChannelSearch,
             onSelectChannel = { channel ->
                 playerViewModel.switchToChannel(channel) { switched ->
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
                     skipInitialResume = true
                     hasRenderedFirstFrame = false
                     playbackError = null
@@ -1105,6 +1321,7 @@ fun VideoPlayerScreen(
 
 @Composable
 private fun LiveBadgePill(modifier: Modifier = Modifier) {
+    val strings = LocalAppStrings.current
     val pulseTransition = rememberInfiniteTransition(label = "live_pulse")
     val dotAlpha by pulseTransition.animateFloat(
         initialValue = 1f,
@@ -1134,7 +1351,7 @@ private fun LiveBadgePill(modifier: Modifier = Modifier) {
                     .background(Color.White)
             )
             Text(
-                text = "مباشر LIVE",
+                text = if (strings.isRtl) "مباشر LIVE" else strings.drawerLiveBadge,
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -1152,13 +1369,14 @@ private fun parseSeasonEpisodePair(raw: String): Pair<Int, Int>? {
 
 private fun extractSubtitleTracks(tracks: Tracks): List<SubtitleTrackOption> {
     val result = mutableListOf<SubtitleTrackOption>()
+    val defaultPrefix = AppStrings.current().playerSubtitlesLabel
     tracks.groups.forEachIndexed { groupIdx, group ->
         if (group.type == C.TRACK_TYPE_TEXT) {
             for (trackIdx in 0 until group.length) {
                 val format = group.getTrackFormat(trackIdx)
                 val label = format.label?.takeIf(String::isNotBlank)
                     ?: format.language?.takeIf(String::isNotBlank)
-                    ?: "ترجمة ${result.size + 1}"
+                    ?: "$defaultPrefix ${result.size + 1}"
                 result += SubtitleTrackOption(
                     id = "${groupIdx}_$trackIdx",
                     label = label,

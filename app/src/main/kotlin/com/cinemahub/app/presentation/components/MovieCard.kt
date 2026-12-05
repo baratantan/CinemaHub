@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -39,11 +39,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.cinemahub.app.data.network.ImageUrlUtils
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.GlassBorder
@@ -61,6 +66,7 @@ fun MovieCard(
     onClick: () -> Unit = {},
     clickEnabled: Boolean = true
 ) {
+    val strings = LocalAppStrings.current
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val hovered by interactions.collectIsHoveredAsState()
@@ -75,6 +81,9 @@ fun MovieCard(
         label = "posterElevation"
     )
     val posterShape = RoundedCornerShape(16.dp)
+
+    val context = LocalContext.current
+    val resolvedPosterUrl = ImageUrlUtils.upgradePosterCardUrl(posterUrl)
 
     Column(
         modifier = Modifier
@@ -95,7 +104,7 @@ fun MovieCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(216.dp)
+                .aspectRatio(0.67f)
                 .shadow(elevation, posterShape),
             shape = posterShape,
             color = BackgroundSecondary,
@@ -103,12 +112,18 @@ fun MovieCard(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = posterUrl,
+                    model = ImageRequest.Builder(context)
+                        .data(resolvedPosterUrl)
+                        .size(360, 540)
+                        .precision(Precision.INEXACT)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = title,
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(posterShape),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter
                 )
                 Box(
                     modifier = Modifier
@@ -124,7 +139,7 @@ fun MovieCard(
                         )
                 )
 
-                if (rating > 0.0) {
+                if (rating >= 1.0 && rating < 9.95) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -164,7 +179,7 @@ fun MovieCard(
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "أضف للمفضلة",
+                        contentDescription = if (isFavorite) strings.removeFromFavorites else strings.addToFavorites,
                         tint = if (isFavorite) PrimaryRed else Color.White,
                         modifier = Modifier.size(18.dp)
                     )

@@ -9,49 +9,49 @@ import retrofit2.http.Query
 interface TmdbApiService {
     @GET("movie/popular")
     suspend fun getPopularMovies(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbPageResponse
 
     @GET("movie/top_rated")
     suspend fun getTopRatedMovies(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbPageResponse
 
     @GET("trending/movie/week")
     suspend fun getTrendingMovies(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbPageResponse
 
     @GET("tv/popular")
     suspend fun getPopularSeries(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbTvPageResponse
 
     @GET("tv/top_rated")
     suspend fun getTopRatedSeries(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbTvPageResponse
 
     @GET("trending/tv/week")
     suspend fun getTrendingSeries(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbTvPageResponse
 
     @GET("tv/on_the_air")
     suspend fun getLatestSeries(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbTvPageResponse
 
     @GET("discover/movie")
     suspend fun discoverMovies(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("with_genres") genreIds: String? = null,
         @Query("sort_by") sortBy: String = "popularity.desc",
         @Query("vote_count.gte") minVotes: Int? = null,
@@ -60,7 +60,7 @@ interface TmdbApiService {
 
     @GET("discover/tv")
     suspend fun discoverSeries(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("with_genres") genreIds: String? = null,
         @Query("with_original_language") originalLanguage: String? = null,
         @Query("sort_by") sortBy: String = "popularity.desc",
@@ -70,7 +70,7 @@ interface TmdbApiService {
 
     @GET("discover/tv")
     suspend fun getAnimeSeries(
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("with_genres") genreId: Int = 16,
         @Query("with_original_language") originalLanguage: String = "ja",
         @Query("sort_by") sortBy: String = "popularity.desc",
@@ -80,7 +80,7 @@ interface TmdbApiService {
     @GET("search/movie")
     suspend fun searchMovies(
         @Query("query") query: String,
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1,
         @Query("include_adult") includeAdult: Boolean = false
     ): TmdbPageResponse
@@ -88,7 +88,7 @@ interface TmdbApiService {
     @GET("search/tv")
     suspend fun searchSeries(
         @Query("query") query: String,
-        @Query("language") language: String = "ar-SA",
+        @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1,
         @Query("include_adult") includeAdult: Boolean = false
     ): TmdbTvPageResponse
@@ -96,24 +96,24 @@ interface TmdbApiService {
     @GET("movie/{movie_id}")
     suspend fun getMovieDetails(
         @Path("movie_id") movieId: Int,
-        @Query("language") language: String = "ar",
+        @Query("language") language: String = "en-US",
         @Query("append_to_response") appendToResponse: String = "external_ids,credits,videos,recommendations,similar",
-        @Query("include_video_language") includeVideoLanguage: String = "ar,en,null"
+        @Query("include_video_language") includeVideoLanguage: String = "en,ar,null"
     ): TmdbMovieDetailsResponse
 
     @GET("tv/{tv_id}")
     suspend fun getTvDetails(
         @Path("tv_id") tvId: Int,
-        @Query("language") language: String = "ar",
+        @Query("language") language: String = "en-US",
         @Query("append_to_response") appendToResponse: String = "external_ids,credits,videos,recommendations,similar",
-        @Query("include_video_language") includeVideoLanguage: String = "ar,en,null"
+        @Query("include_video_language") includeVideoLanguage: String = "en,ar,null"
     ): TmdbTvDetailsResponse
 
     @GET("tv/{tv_id}/season/{season_number}")
     suspend fun getTvSeasonDetails(
         @Path("tv_id") tvId: Int,
         @Path("season_number") seasonNumber: Int,
-        @Query("language") language: String = "ar"
+        @Query("language") language: String = "en-US"
     ): TmdbSeasonResponse
 }
 
@@ -266,7 +266,7 @@ data class TmdbEpisode(
     val air_date: String? = null,
     val runtime: Int? = null
 ) {
-    fun stillUrl(): String = still_path.toTmdbImageUrl("w500")
+    fun stillUrl(): String = still_path.toTmdbImageUrl("w780")
 }
 
 data class TmdbMovieResult(
@@ -336,4 +336,11 @@ data class TmdbTvResult(
 }
 
 internal fun String?.toTmdbImageUrl(size: String): String =
-    this?.takeIf(String::isNotBlank)?.let { "https://image.tmdb.org/t/p/$size$it" }.orEmpty()
+    this?.trim()?.takeIf(String::isNotBlank)?.let { raw ->
+        if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+            raw
+        } else {
+            val normalizedPath = if (raw.startsWith("/")) raw else "/$raw"
+            "https://image.tmdb.org/t/p/$size$normalizedPath"
+        }
+    }.orEmpty()

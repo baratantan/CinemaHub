@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.BackgroundTertiary
 import com.cinemahub.app.ui.theme.TextPrimary
 
@@ -21,6 +22,7 @@ fun GenreCard(
     genre: String,
     onClick: () -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
     Box(
         modifier = Modifier
             .fillMaxWidth(0.45f)
@@ -33,7 +35,7 @@ fun GenreCard(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = genre,
+            text = strings.translateGenre(genre),
             color = TextPrimary,
             fontSize = 16.sp
         )
@@ -45,13 +47,14 @@ fun GenreGrid(
     genres: List<String>,
     onGenreClick: (String) -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp)
     ) {
         Text(
-            text = "التصنيفات",
+            text = strings.categoriesHeader,
             color = TextPrimary,
             fontSize = 18.sp,
             modifier = Modifier.padding(bottom = 12.dp)

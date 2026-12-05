@@ -3,8 +3,8 @@ package com.cinemahub.app.presentation.screens.player
 import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.LiveChannel
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
+import java.util.Collections
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 data class PlaybackPayload(
     val streamUrl: String,
@@ -37,12 +37,21 @@ data class StreamsLaunchPayload(
         get() = liveChannel != null || itemType.equals("tv", ignoreCase = true)
 }
 
+private const val MAX_SESSION_CACHE_ENTRIES = 24
+
+private fun <K, V> boundedLruMap(): MutableMap<K, V> = Collections.synchronizedMap(
+    object : LinkedHashMap<K, V>(MAX_SESSION_CACHE_ENTRIES + 4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean =
+            size > MAX_SESSION_CACHE_ENTRIES
+    }
+)
+
 /**
- * In-memory handoff for rich playback & stream-selection metadata
- * between screens without exceeding NavController URI size limits.
+ * Bounded in-memory handoff for rich playback & stream-selection metadata
+ * between screens without exceeding NavController URI size limits or leaking RAM.
  */
 object PlaybackSessionCache {
-    private val payloads = ConcurrentHashMap<String, PlaybackPayload>()
+    private val payloads = boundedLruMap<String, PlaybackPayload>()
 
     fun put(payload: PlaybackPayload) {
         payloads[payload.streamUrl] = payload
@@ -52,7 +61,7 @@ object PlaybackSessionCache {
 }
 
 object StreamsSessionCache {
-    private val payloads = ConcurrentHashMap<String, StreamsLaunchPayload>()
+    private val payloads = boundedLruMap<String, StreamsLaunchPayload>()
 
     fun put(payload: StreamsLaunchPayload): String {
         val key = UUID.randomUUID().toString()

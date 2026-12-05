@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
@@ -71,6 +72,7 @@ fun MovieSection(
     isItemClickable: Boolean = true
 ) {
     if (movies.isEmpty()) return
+    val strings = LocalAppStrings.current
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (onViewAllClick != null) {
             Row(
@@ -85,7 +87,7 @@ fun MovieSection(
                 }
                 androidx.compose.material3.TextButton(onClick = onViewAllClick) {
                     Text(
-                        text = "عرض الكل",
+                        text = strings.viewAll,
                         color = AccentGold,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold

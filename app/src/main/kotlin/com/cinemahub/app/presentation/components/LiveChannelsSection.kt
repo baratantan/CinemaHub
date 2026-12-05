@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -47,13 +49,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.cinemahub.app.data.network.stremio.LiveChannel
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
@@ -69,8 +75,11 @@ fun LiveChannelCard(
     channel: LiveChannel,
     isResolving: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onFavoriteClick: (() -> Unit)? = null
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -101,8 +110,14 @@ fun LiveChannelCard(
                     contentAlignment = Alignment.Center
                 ) {
                     if (channel.logoUrl.isNotBlank()) {
+                        val context = LocalContext.current
                         AsyncImage(
-                            model = channel.logoUrl,
+                            model = ImageRequest.Builder(context)
+                                .data(channel.logoUrl)
+                                .size(280, 190)
+                                .precision(Precision.INEXACT)
+                                .crossfade(true)
+                                .build(),
                             contentDescription = channel.name,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -137,11 +152,43 @@ fun LiveChannelCard(
                                     .background(Color.White)
                             )
                             Text(
-                                text = "LIVE",
+                                text = strings.liveNowBadge,
                                 color = Color.White,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
+                        }
+                    }
+
+                    if (onFavoriteClick != null) {
+                        Surface(
+                            color = if (isFavorite) PrimaryRed.copy(alpha = 0.24f) else Color(0x9907080D),
+                            shape = CircleShape,
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (isFavorite) PrimaryRed.copy(alpha = 0.75f) else GlassBorder
+                            ),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                        ) {
+                            IconButton(
+                                onClick = onFavoriteClick,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("live_channel_favorite_${channel.id}")
+                            ) {
+                                Icon(
+                                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                    contentDescription = if (isFavorite) {
+                                        "${strings.removeFromFavorites}: ${channel.name}"
+                                    } else {
+                                        "${strings.addToFavorites}: ${channel.name}"
+                                    },
+                                    tint = if (isFavorite) PrimaryRed else Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
 
@@ -157,7 +204,7 @@ fun LiveChannelCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "تشغيل ${channel.name}",
+                                contentDescription = "${strings.watchNow}: ${channel.name}",
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -177,7 +224,9 @@ fun LiveChannelCard(
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -235,6 +284,7 @@ fun LiveChannelsHorizontalSection(
     onViewAllClick: () -> Unit
 ) {
     if (channels.isEmpty()) return
+    val strings = LocalAppStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -248,11 +298,11 @@ fun LiveChannelsHorizontalSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Box(modifier = Modifier.weight(1f)) {
-                SectionHeader(title = "قنوات مباشرة")
+                SectionHeader(title = strings.liveChannelsSectionTitle)
             }
             TextButton(onClick = onViewAllClick) {
                 Text(
-                    text = "عرض الكل (${channels.size})",
+                    text = strings.formatViewAllWithCount(channels.size),
                     color = AccentGold,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
@@ -297,6 +347,7 @@ fun LazyListScope.liveChannelsTabItems(
     onOpenAddonsManager: () -> Unit
 ) {
     item {
+        val strings = LocalAppStrings.current
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -305,13 +356,13 @@ fun LazyListScope.liveChannelsTabItems(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             SectionHeader(
-                title = "قنوات مباشرة (${channels.size})",
+                title = strings.formatLiveChannelsHeaderCount(channels.size),
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onRefreshClick) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
-                    contentDescription = "تحديث القنوات",
+                    contentDescription = strings.refreshChannelsDesc,
                     tint = TextSecondary
                 )
             }
@@ -320,6 +371,7 @@ fun LazyListScope.liveChannelsTabItems(
 
     if (supportsSearch || channels.isNotEmpty() || searchQuery.isNotBlank()) {
         item {
+            val strings = LocalAppStrings.current
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
@@ -327,12 +379,12 @@ fun LazyListScope.liveChannelsTabItems(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 4.dp)
                     .testTag("live_channels_search_input"),
-                placeholder = { Text("ابحث باسم القناة أو التصنيف...", color = TextSecondary, fontSize = 13.sp) },
+                placeholder = { Text(strings.liveTvSearchPlaceholder, color = TextSecondary, fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = TextSecondary) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Filled.Clear, contentDescription = "مسح البحث", tint = TextSecondary)
+                            Icon(Icons.Filled.Clear, contentDescription = strings.clearSearch, tint = TextSecondary)
                         }
                     }
                 },
@@ -353,6 +405,7 @@ fun LazyListScope.liveChannelsTabItems(
 
     if (genres.isNotEmpty()) {
         item {
+            val strings = LocalAppStrings.current
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -367,7 +420,7 @@ fun LazyListScope.liveChannelsTabItems(
                         onClick = { onSelectGenre(null) },
                         label = {
                             Text(
-                                text = "الكل",
+                                text = strings.all,
                                 fontSize = 12.sp,
                                 fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium
                             )
@@ -385,7 +438,7 @@ fun LazyListScope.liveChannelsTabItems(
                         )
                     )
                 }
-                items(genres) { genre ->
+                items(genres, key = { "live_genre_$it" }) { genre ->
                     val isSelected = selectedGenre == genre
                     FilterChip(
                         selected = isSelected,
@@ -432,12 +485,13 @@ fun LazyListScope.liveChannelsTabItems(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val strings = LocalAppStrings.current
                     CircularProgressIndicator(
                         color = PrimaryRed,
                         strokeWidth = 2.6.dp,
                         modifier = Modifier.size(28.dp)
                     )
-                    Text("جار جلب القنوات المباشرة...", color = TextSecondary, fontSize = 13.sp)
+                    Text(strings.drawerLoadingChannels, color = TextSecondary, fontSize = 13.sp)
                 }
             }
         }
@@ -473,6 +527,7 @@ fun LazyListScope.liveChannelsTabItems(
                 shape = RoundedCornerShape(22.dp),
                 border = BorderStroke(1.dp, GlassBorder)
             ) {
+                val strings = LocalAppStrings.current
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -488,9 +543,9 @@ fun LazyListScope.liveChannelsTabItems(
                     )
                     Text(
                         text = if (!hasTvAddons) {
-                            "لا توجد إضافات قنوات مباشرة مثبتة"
+                            strings.liveTvNoAddonsTitle
                         } else {
-                            "لا توجد قنوات مطابقة"
+                            strings.liveTvNoChannelsTitle
                         },
                         color = TextPrimary,
                         fontSize = 17.sp,
@@ -498,9 +553,9 @@ fun LazyListScope.liveChannelsTabItems(
                     )
                     Text(
                         text = if (!hasTvAddons) {
-                            "ثبّت إضافة Stremio تدعم القنوات المباشرة (Live TV / IPTV) من إدارة الإضافات لتظهر جميع القنوات هنا."
+                            strings.liveSectionEmptyNoAddons
                         } else {
-                            "جرّب تغيير كلمة البحث أو اختيار تصنيف آخر، أو حدّث قائمة الإضافات."
+                            strings.liveSectionEmptyFiltered
                         },
                         color = TextSecondary,
                         fontSize = 13.sp
@@ -514,32 +569,43 @@ fun LazyListScope.liveChannelsTabItems(
                     ) {
                         Icon(Icons.Filled.Extension, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("إدارة الإضافات", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(strings.manageAddonsLabel, color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
     } else {
-        val rows = channels.chunked(2)
+        val rowCount = (channels.size + 1) / 2
         items(
-            items = rows,
-            key = { row -> row.joinToString("_") { "${it.addonBaseUrl}:${it.catalogType}:${it.id}" } }
-        ) { pair ->
+            count = rowCount,
+            key = { rowIndex ->
+                val first = channels[rowIndex * 2]
+                val second = channels.getOrNull(rowIndex * 2 + 1)
+                "live_pair_${first.addonBaseUrl}_${first.catalogType}_${first.id}_${second?.id.orEmpty()}"
+            }
+        ) { rowIndex ->
+            val first = channels[rowIndex * 2]
+            val second = channels.getOrNull(rowIndex * 2 + 1)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                pair.forEach { channel ->
+                LiveChannelCard(
+                    channel = first,
+                    isResolving = resolvingChannelId == "${first.addonBaseUrl}:${first.id}",
+                    onClick = { onChannelClick(first) },
+                    modifier = Modifier.weight(1f)
+                )
+                if (second != null) {
                     LiveChannelCard(
-                        channel = channel,
-                        isResolving = resolvingChannelId == "${channel.addonBaseUrl}:${channel.id}",
-                        onClick = { onChannelClick(channel) },
+                        channel = second,
+                        isResolving = resolvingChannelId == "${second.addonBaseUrl}:${second.id}",
+                        onClick = { onChannelClick(second) },
                         modifier = Modifier.weight(1f)
                     )
-                }
-                if (pair.size == 1) {
+                } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }

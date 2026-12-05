@@ -12,6 +12,7 @@ import com.cinemahub.app.data.network.tmdb.TmdbApiService
 import com.cinemahub.app.data.network.tmdb.TmdbCastMember
 import com.cinemahub.app.data.network.tmdb.TmdbVideoItem
 import com.cinemahub.app.data.network.tmdb.toTmdbImageUrl
+import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.domain.model.Favorite
 import com.cinemahub.app.domain.model.Movie
 import kotlinx.coroutines.CancellationException
@@ -124,10 +125,11 @@ class MovieRepositoryImpl @Inject constructor(
             }
         }
 
-        val isMoviesTab = category == "أفلام" || (category == "الكل" && includeMovies && !includeSeries)
-        val isSeriesTab = category == "مسلسلات" || (category == "الكل" && !includeMovies && includeSeries)
-        val isAllTab = category == "الكل" && includeMovies && includeSeries
-        val isAnimeTab = category == "أنمي"
+        val normalizedCategory = normalizeCategoryKey(category)
+        val isMoviesTab = normalizedCategory == "movies" || (normalizedCategory == "all" && includeMovies && !includeSeries)
+        val isSeriesTab = normalizedCategory == "series" || (normalizedCategory == "all" && !includeMovies && includeSeries)
+        val isAllTab = normalizedCategory == "all" && includeMovies && includeSeries
+        val isAnimeTab = normalizedCategory == "anime"
 
         val result = when {
             isMoviesTab -> {
@@ -245,8 +247,8 @@ class MovieRepositoryImpl @Inject constructor(
             }
 
             else -> {
-                val movieGenreId = MOVIE_GENRE_MAP[category]
-                val tvGenreId = TV_GENRE_MAP[category]
+                val movieGenreId = MOVIE_GENRE_MAP[normalizedCategory] ?: MOVIE_GENRE_MAP[category.trim()]
+                val tvGenreId = TV_GENRE_MAP[normalizedCategory] ?: TV_GENRE_MAP[category.trim()]
                 val movieMinVotes = if (movieSortBy == "vote_average.desc") 50 else null
                 val tvMinVotes = if (tvSortBy == "vote_average.desc") 30 else null
 
@@ -280,8 +282,8 @@ class MovieRepositoryImpl @Inject constructor(
                 CatalogFetchResult(
                     trendingMovies = movies,
                     trendingSeries = series,
-                    topRatedMovies = movies.filter { it.rating > 0.0 }.sortedByDescending { it.rating },
-                    topRatedSeries = series.filter { it.rating > 0.0 }.sortedByDescending { it.rating },
+                    topRatedMovies = movies.filter { it.rating >= 1.0 && it.rating < 9.95 }.sortedByDescending { it.rating },
+                    topRatedSeries = series.filter { it.rating >= 1.0 && it.rating < 9.95 }.sortedByDescending { it.rating },
                     combined = combined
                 )
             }
@@ -327,16 +329,23 @@ class MovieRepositoryImpl @Inject constructor(
         includeSeries: Boolean
     ): List<Movie> {
         if (cached.isEmpty()) return emptyList()
+        val normalized = normalizeCategoryKey(category)
         return cached.filter { movie ->
             val typeMatch = when {
-                category == "أفلام" -> movie.type == "movie"
-                category == "مسلسلات" -> movie.type == "series" || movie.type == "anime"
-                category == "أنمي" -> movie.type == "anime" || movie.genre.any { it.contains("أنمي") || it.contains("anime", true) }
+                normalized == "movies" -> movie.type == "movie"
+                normalized == "series" -> movie.type == "series" || movie.type == "anime"
+                normalized == "anime" -> movie.type == "anime" || movie.genre.any { it.contains("أنمي") || it.contains("anime", true) }
                 else -> (includeMovies && movie.type == "movie") || (includeSeries && (movie.type == "series" || movie.type == "anime"))
             }
-            val genreMatch = when (category) {
-                "الكل", "أفلام", "مسلسلات", "أنمي" -> true
-                else -> movie.genre.any { it.contains(category, ignoreCase = true) }
+            val genreMatch = when (normalized) {
+                "all", "movies", "series", "anime" -> true
+                else -> {
+                    val aliases = GENRE_ALIASES[normalized].orEmpty()
+                    movie.genre.any { g ->
+                        g.contains(category, ignoreCase = true) ||
+                            aliases.any { alias -> g.contains(alias, ignoreCase = true) }
+                    }
+                }
             }
             typeMatch && genreMatch
         }
@@ -441,8 +450,9 @@ class MovieRepositoryImpl @Inject constructor(
             }
 
             else -> {
-                val movieGenreId = MOVIE_GENRE_MAP[categoryName]
-                val tvGenreId = TV_GENRE_MAP[categoryName]
+                val normalizedCategory = normalizeCategoryKey(categoryName)
+                val movieGenreId = MOVIE_GENRE_MAP[normalizedCategory] ?: MOVIE_GENRE_MAP[categoryName.trim()]
+                val tvGenreId = TV_GENRE_MAP[normalizedCategory] ?: TV_GENRE_MAP[categoryName.trim()]
                 val movieMinVotes = when (movieSortBy) {
                     "vote_average.desc" -> 50
                     "primary_release_date.desc" -> 10
@@ -570,77 +580,99 @@ class MovieRepositoryImpl @Inject constructor(
     /**
      * Resolves full movie/series details including IMDb ID (tt...) required by Stremio stream addons,
      * as well as seasons & initial episodes for TV series/anime.
+     * Media, episode, and recommendation titles ALWAYS remain in English per UI localization policy.
      */
-    suspend fun getMediaDetails(itemId: String, itemType: String): MediaDetailsResult {
+    suspend fun getMediaDetails(
+        itemId: String,
+        itemType: String,
+        uiLanguageCode: String = CinemaHubPreferences.cachedLanguageCode
+    ): MediaDetailsResult = coroutineScope {
         val isSeries = !itemType.equals("movie", ignoreCase = true)
+        val isArabicUi = uiLanguageCode.equals(CinemaHubPreferences.LANG_AR, ignoreCase = true)
 
         if (!itemId.startsWith("tt")) {
             val tmdbNumericId = itemId.toIntOrNull()
             if (tmdbNumericId != null) {
                 if (isSeries) {
-                    val tv = runCatching { tmdbApi.getTvDetails(tmdbNumericId, language = "ar") }
-                        .getOrElse { if (it is CancellationException) throw it else null }
-                    if (tv != null) {
-                        val needsEnFallback = tv.overview.isNullOrBlank() ||
-                            tv.videos?.results.isNullOrEmpty() ||
-                            tv.credits?.cast.isNullOrEmpty() ||
-                            (tv.recommendations?.results.isNullOrEmpty() && tv.similar?.results.isNullOrEmpty())
-                        val tvEn = if (needsEnFallback) {
-                            runCatching { tmdbApi.getTvDetails(tmdbNumericId, language = "en-US") }
+                    val tvEnDef = async {
+                        runCatching { tmdbApi.getTvDetails(tmdbNumericId, language = "en-US") }
+                            .getOrElse { if (it is CancellationException) throw it else null }
+                    }
+                    val tvArDef = if (isArabicUi) {
+                        async {
+                            runCatching { tmdbApi.getTvDetails(tmdbNumericId, language = "ar") }
                                 .getOrElse { if (it is CancellationException) throw it else null }
-                        } else null
+                        }
+                    } else null
 
-                        val resolvedDescription = tv.overview?.takeIf(String::isNotBlank)
-                            ?: tvEn?.overview.orEmpty()
-                        val resolvedTitle = tv.name.takeIf(String::isNotBlank)
-                            ?: tvEn?.name.orEmpty()
-                        val baseMovie = tv.toMovie().copy(
+                    val tvEn = tvEnDef.await()
+                    val tvAr = tvArDef?.await()
+                    val primaryMeta = tvEn ?: tvAr
+
+                    if (primaryMeta != null) {
+                        // Rule 5: Keep media titles in English
+                        val resolvedTitle = tvEn?.name?.takeIf(String::isNotBlank)
+                            ?: tvAr?.name?.takeIf(String::isNotBlank)
+                            ?: primaryMeta.name
+                        val resolvedDescription = if (isArabicUi) {
+                            tvAr?.overview?.takeIf(String::isNotBlank) ?: tvEn?.overview.orEmpty()
+                        } else {
+                            tvEn?.overview?.takeIf(String::isNotBlank) ?: tvAr?.overview.orEmpty()
+                        }
+                        val baseMovie = (tvEn ?: primaryMeta).toMovie().copy(
                             type = itemType,
                             title = resolvedTitle,
                             description = resolvedDescription
                         )
-                        val movie = if (baseMovie.imdbId.isNullOrBlank() && !tvEn?.external_ids?.imdb_id.isNullOrBlank()) {
-                            baseMovie.copy(imdbId = tvEn?.external_ids?.imdb_id)
+                        val resolvedImdbId = baseMovie.imdbId?.takeIf(String::isNotBlank)
+                            ?: tvEn?.external_ids?.imdb_id?.takeIf(String::isNotBlank)
+                            ?: tvAr?.external_ids?.imdb_id?.takeIf(String::isNotBlank)
+                        val movie = if (resolvedImdbId != null && baseMovie.imdbId != resolvedImdbId) {
+                            baseMovie.copy(imdbId = resolvedImdbId)
                         } else {
                             baseMovie
                         }
                         movieDao.insertMovie(movie)
 
-                        val seasons = tv.seasons
+                        val seasonSource = primaryMeta.seasons
                             .filter { it.season_number > 0 }
                             .sortedBy { it.season_number }
-                            .map { season ->
-                                val enName = tvEn?.seasons?.firstOrNull { it.season_number == season.season_number }?.name
-                                val rawName = season.name.trim()
-                                val displayName = when {
-                                    rawName.isNotBlank() -> rawName
-                                    !enName.isNullOrBlank() -> enName
-                                    else -> "الموسم ${season.season_number}"
-                                }
-                                SeasonInfo(
-                                    seasonNumber = season.season_number,
-                                    name = displayName,
-                                    episodeCount = season.episode_count
-                                )
+                        val seasons = seasonSource.map { season ->
+                            val enName = tvEn?.seasons?.firstOrNull { it.season_number == season.season_number }?.name?.trim()
+                            val arName = tvAr?.seasons?.firstOrNull { it.season_number == season.season_number }?.name?.trim()
+                            val fallbackLabel = if (isArabicUi) "الموسم ${season.season_number}" else "Season ${season.season_number}"
+                            val displayName = when {
+                                isArabicUi && !arName.isNullOrBlank() -> arName
+                                !enName.isNullOrBlank() -> enName
+                                !arName.isNullOrBlank() -> arName
+                                else -> fallbackLabel
                             }
+                            SeasonInfo(
+                                seasonNumber = season.season_number,
+                                name = displayName,
+                                episodeCount = season.episode_count
+                            )
+                        }
                         val firstSeason = seasons.firstOrNull()?.seasonNumber
                         val initialEpisodes = if (firstSeason != null) {
-                            getSeasonEpisodes(itemId, firstSeason)
+                            getSeasonEpisodes(itemId, firstSeason, uiLanguageCode)
                         } else {
                             emptyList()
                         }
 
                         val cast = mapCast(
-                            tv.credits?.cast?.takeIf { it.isNotEmpty() } ?: tvEn?.credits?.cast.orEmpty()
+                            tvEn?.credits?.cast?.takeIf { it.isNotEmpty() }
+                                ?: tvAr?.credits?.cast.orEmpty()
                         )
                         val trailers = mapTrailers(
-                            tv.videos?.results.orEmpty() + tvEn?.videos?.results.orEmpty()
+                            tvEn?.videos?.results.orEmpty() + tvAr?.videos?.results.orEmpty(),
+                            isArabicUi = isArabicUi
                         )
                         val recommendations = (
-                            tv.recommendations?.results?.takeIf { it.isNotEmpty() }
-                                ?: tv.similar?.results?.takeIf { it.isNotEmpty() }
-                                ?: tvEn?.recommendations?.results?.takeIf { it.isNotEmpty() }
-                                ?: tvEn?.similar?.results.orEmpty()
+                            tvEn?.recommendations?.results?.takeIf { it.isNotEmpty() }
+                                ?: tvEn?.similar?.results?.takeIf { it.isNotEmpty() }
+                                ?: tvAr?.recommendations?.results?.takeIf { it.isNotEmpty() }
+                                ?: tvAr?.similar?.results.orEmpty()
                             )
                             .map { it.toCatalogMovie() }
                             .filter { it.id != itemId }
@@ -648,84 +680,100 @@ class MovieRepositoryImpl @Inject constructor(
                             .take(15)
 
                         val releaseFormatted = formatSeriesReleaseInfo(
-                            firstAirDate = tv.first_air_date,
-                            lastAirDate = tv.last_air_date,
-                            inProduction = tv.in_production,
-                            status = tv.status
+                            firstAirDate = primaryMeta.first_air_date,
+                            lastAirDate = primaryMeta.last_air_date,
+                            inProduction = primaryMeta.in_production,
+                            status = primaryMeta.status,
+                            isArabicUi = isArabicUi
                         )
 
-                        return MediaDetailsResult(
+                        return@coroutineScope MediaDetailsResult(
                             movie = movie,
                             imdbId = movie.imdbId,
                             seasons = seasons,
                             initialEpisodes = initialEpisodes,
+                            allEpisodes = initialEpisodes,
                             cast = cast,
                             trailers = trailers,
                             recommendations = recommendations,
                             releaseInfoFormatted = releaseFormatted,
-                            statusLabel = translateMediaStatus(tv.status, isSeries = true),
-                            originalLanguageLabel = translateLanguageCode(tv.original_language),
-                            seasonsCount = tv.number_of_seasons.takeIf { it > 0 } ?: seasons.size,
-                            episodesCount = tv.number_of_episodes.takeIf { it > 0 }
+                            statusLabel = translateMediaStatus(primaryMeta.status, isSeries = true, isArabicUi = isArabicUi),
+                            originalLanguageLabel = translateLanguageCode(primaryMeta.original_language, isArabicUi = isArabicUi),
+                            seasonsCount = primaryMeta.number_of_seasons.takeIf { it > 0 } ?: seasons.size,
+                            episodesCount = primaryMeta.number_of_episodes.takeIf { it > 0 }
                                 ?: seasons.sumOf { it.episodeCount }
                         )
                     }
                 } else {
-                    val details = runCatching { tmdbApi.getMovieDetails(tmdbNumericId, language = "ar") }
-                        .getOrElse { if (it is CancellationException) throw it else null }
-                    if (details != null) {
-                        val needsEnFallback = details.overview.isNullOrBlank() ||
-                            details.videos?.results.isNullOrEmpty() ||
-                            details.credits?.cast.isNullOrEmpty() ||
-                            (details.recommendations?.results.isNullOrEmpty() && details.similar?.results.isNullOrEmpty())
-                        val detailsEn = if (needsEnFallback) {
-                            runCatching { tmdbApi.getMovieDetails(tmdbNumericId, language = "en-US") }
+                    val detailsEnDef = async {
+                        runCatching { tmdbApi.getMovieDetails(tmdbNumericId, language = "en-US") }
+                            .getOrElse { if (it is CancellationException) throw it else null }
+                    }
+                    val detailsArDef = if (isArabicUi) {
+                        async {
+                            runCatching { tmdbApi.getMovieDetails(tmdbNumericId, language = "ar") }
                                 .getOrElse { if (it is CancellationException) throw it else null }
-                        } else null
+                        }
+                    } else null
 
-                        val resolvedDescription = details.overview?.takeIf(String::isNotBlank)
-                            ?: detailsEn?.overview.orEmpty()
-                        val resolvedTitle = details.title.takeIf(String::isNotBlank)
-                            ?: detailsEn?.title.orEmpty()
-                        val baseMovie = details.toMovie().copy(
+                    val detailsEn = detailsEnDef.await()
+                    val detailsAr = detailsArDef?.await()
+                    val primaryMeta = detailsEn ?: detailsAr
+
+                    if (primaryMeta != null) {
+                        // Rule 5: Keep media titles in English
+                        val resolvedTitle = detailsEn?.title?.takeIf(String::isNotBlank)
+                            ?: detailsAr?.title?.takeIf(String::isNotBlank)
+                            ?: primaryMeta.title
+                        val resolvedDescription = if (isArabicUi) {
+                            detailsAr?.overview?.takeIf(String::isNotBlank) ?: detailsEn?.overview.orEmpty()
+                        } else {
+                            detailsEn?.overview?.takeIf(String::isNotBlank) ?: detailsAr?.overview.orEmpty()
+                        }
+                        val baseMovie = (detailsEn ?: primaryMeta).toMovie().copy(
                             title = resolvedTitle,
                             description = resolvedDescription
                         )
-                        val movie = if (baseMovie.imdbId.isNullOrBlank()) {
-                            val fallbackImdb = detailsEn?.imdb_id?.takeIf(String::isNotBlank)
-                                ?: detailsEn?.external_ids?.imdb_id?.takeIf(String::isNotBlank)
-                            if (fallbackImdb != null) baseMovie.copy(imdbId = fallbackImdb) else baseMovie
+                        val resolvedImdb = baseMovie.imdbId?.takeIf(String::isNotBlank)
+                            ?: detailsEn?.imdb_id?.takeIf(String::isNotBlank)
+                            ?: detailsEn?.external_ids?.imdb_id?.takeIf(String::isNotBlank)
+                            ?: detailsAr?.imdb_id?.takeIf(String::isNotBlank)
+                            ?: detailsAr?.external_ids?.imdb_id?.takeIf(String::isNotBlank)
+                        val movie = if (resolvedImdb != null && baseMovie.imdbId != resolvedImdb) {
+                            baseMovie.copy(imdbId = resolvedImdb)
                         } else {
                             baseMovie
                         }
                         movieDao.insertMovie(movie)
 
                         val cast = mapCast(
-                            details.credits?.cast?.takeIf { it.isNotEmpty() } ?: detailsEn?.credits?.cast.orEmpty()
+                            detailsEn?.credits?.cast?.takeIf { it.isNotEmpty() }
+                                ?: detailsAr?.credits?.cast.orEmpty()
                         )
                         val trailers = mapTrailers(
-                            details.videos?.results.orEmpty() + detailsEn?.videos?.results.orEmpty()
+                            detailsEn?.videos?.results.orEmpty() + detailsAr?.videos?.results.orEmpty(),
+                            isArabicUi = isArabicUi
                         )
                         val recommendations = (
-                            details.recommendations?.results?.takeIf { it.isNotEmpty() }
-                                ?: details.similar?.results?.takeIf { it.isNotEmpty() }
-                                ?: detailsEn?.recommendations?.results?.takeIf { it.isNotEmpty() }
-                                ?: detailsEn?.similar?.results.orEmpty()
+                            detailsEn?.recommendations?.results?.takeIf { it.isNotEmpty() }
+                                ?: detailsEn?.similar?.results?.takeIf { it.isNotEmpty() }
+                                ?: detailsAr?.recommendations?.results?.takeIf { it.isNotEmpty() }
+                                ?: detailsAr?.similar?.results.orEmpty()
                             )
                             .map { it.toMovie() }
                             .filter { it.id != itemId }
                             .distinctBy { "${it.type}:${it.id}" }
                             .take(15)
 
-                        return MediaDetailsResult(
+                        return@coroutineScope MediaDetailsResult(
                             movie = movie,
                             imdbId = movie.imdbId,
                             cast = cast,
                             trailers = trailers,
                             recommendations = recommendations,
-                            releaseInfoFormatted = extractFourDigitYear(details.release_date),
-                            statusLabel = translateMediaStatus(details.status, isSeries = false),
-                            originalLanguageLabel = translateLanguageCode(details.original_language)
+                            releaseInfoFormatted = extractFourDigitYear(primaryMeta.release_date),
+                            statusLabel = translateMediaStatus(primaryMeta.status, isSeries = false, isArabicUi = isArabicUi),
+                            originalLanguageLabel = translateLanguageCode(primaryMeta.original_language, isArabicUi = isArabicUi)
                         )
                     }
                 }
@@ -736,58 +784,71 @@ class MovieRepositoryImpl @Inject constructor(
         val addonDetails = addons.getMetaWithEpisodes(itemId, itemType)
         if (addonDetails?.movie != null) {
             movieDao.insertMovie(addonDetails.movie)
-            return addonDetails.copy(
+            return@coroutineScope addonDetails.copy(
                 releaseInfoFormatted = sanitizeReleaseRange(addonDetails.movie.releaseDate)
             )
         }
 
         val cached = movieDao.getMovie(itemId, itemType).firstOrNull()
-        return MediaDetailsResult(
+        MediaDetailsResult(
             movie = cached,
             imdbId = cached?.imdbId ?: itemId.takeIf { it.startsWith("tt") },
             releaseInfoFormatted = sanitizeReleaseRange(cached?.releaseDate.orEmpty())
         )
     }
 
-    suspend fun getSeasonEpisodes(tvId: String, seasonNumber: Int): List<EpisodeInfo> {
+    suspend fun getSeasonEpisodes(
+        tvId: String,
+        seasonNumber: Int,
+        uiLanguageCode: String = CinemaHubPreferences.cachedLanguageCode
+    ): List<EpisodeInfo> = coroutineScope {
+        val isArabicUi = uiLanguageCode.equals(CinemaHubPreferences.LANG_AR, ignoreCase = true)
         if (!tvId.startsWith("tt")) {
-            val tmdbId = tvId.toIntOrNull() ?: return emptyList()
-            val seasonAr = runCatching {
-                tmdbApi.getTvSeasonDetails(tmdbId, seasonNumber, language = "ar")
-            }.getOrElse { if (it is CancellationException) throw it else null }
-
-            if (seasonAr != null) {
-                val needsEnFallback = seasonAr.episodes.any { ep ->
-                    ep.overview.isNullOrBlank() || isGenericEpisodeTitle(ep.name, ep.episode_number)
-                }
-                val enEpisodesByNumber = if (needsEnFallback) {
+            val tmdbId = tvId.toIntOrNull() ?: return@coroutineScope emptyList()
+            val seasonEnDef = async {
+                runCatching {
+                    tmdbApi.getTvSeasonDetails(tmdbId, seasonNumber, language = "en-US")
+                }.getOrElse { if (it is CancellationException) throw it else null }
+            }
+            val seasonArDef = if (isArabicUi) {
+                async {
                     runCatching {
-                        tmdbApi.getTvSeasonDetails(tmdbId, seasonNumber, language = "en-US")
+                        tmdbApi.getTvSeasonDetails(tmdbId, seasonNumber, language = "ar")
                     }.getOrElse { if (it is CancellationException) throw it else null }
-                        ?.episodes
-                        ?.associateBy { it.episode_number }
-                        .orEmpty()
-                } else {
-                    emptyMap()
                 }
+            } else null
 
-                return seasonAr.episodes.map { ep ->
-                    val enEp = enEpisodesByNumber[ep.episode_number]
+            val seasonEn = seasonEnDef.await()
+            val seasonAr = seasonArDef?.await()
+            val baseEpisodes = seasonEn?.episodes ?: seasonAr?.episodes
+
+            if (baseEpisodes != null) {
+                val enByNum = seasonEn?.episodes?.associateBy { it.episode_number }.orEmpty()
+                val arByNum = seasonAr?.episodes?.associateBy { it.episode_number }.orEmpty()
+                return@coroutineScope baseEpisodes.map { baseEp ->
+                    val enEp = enByNum[baseEp.episode_number] ?: baseEp
+                    val arEp = arByNum[baseEp.episode_number]
+                    // Rule 5: Always keep episode title in English when available
                     val resolvedTitle = when {
-                        !isGenericEpisodeTitle(ep.name, ep.episode_number) -> ep.name.trim()
-                        enEp != null && !isGenericEpisodeTitle(enEp.name, ep.episode_number) -> enEp.name.trim()
-                        ep.name.isNotBlank() -> ep.name.trim()
-                        !enEp?.name.isNullOrBlank() -> enEp?.name?.trim().orEmpty()
-                        else -> "الحلقة ${ep.episode_number}"
+                        !isGenericEpisodeTitle(enEp.name, baseEp.episode_number) -> enEp.name.trim()
+                        arEp != null && !isGenericEpisodeTitle(arEp.name, baseEp.episode_number) -> arEp.name.trim()
+                        enEp.name.isNotBlank() -> enEp.name.trim()
+                        !arEp?.name.isNullOrBlank() -> arEp?.name?.trim().orEmpty()
+                        else -> if (isArabicUi) "الحلقة ${baseEp.episode_number}" else "Episode ${baseEp.episode_number}"
                     }
-                    val resolvedOverview = ep.overview?.trim()?.takeIf(String::isNotBlank)
-                        ?: enEp?.overview?.trim().orEmpty()
-                    val resolvedStill = ep.stillUrl().ifBlank { enEp?.stillUrl().orEmpty() }
-                    val resolvedAirDate = ep.air_date?.takeIf(String::isNotBlank) ?: enEp?.air_date.orEmpty()
+                    val resolvedOverview = if (isArabicUi) {
+                        arEp?.overview?.trim()?.takeIf(String::isNotBlank)
+                            ?: enEp.overview?.trim().orEmpty()
+                    } else {
+                        enEp.overview?.trim()?.takeIf(String::isNotBlank)
+                            ?: arEp?.overview?.trim().orEmpty()
+                    }
+                    val resolvedStill = enEp.stillUrl().ifBlank { arEp?.stillUrl().orEmpty() }
+                    val resolvedAirDate = enEp.air_date?.takeIf(String::isNotBlank) ?: arEp?.air_date.orEmpty()
 
                     EpisodeInfo(
-                        seasonNumber = ep.season_number,
-                        episodeNumber = ep.episode_number,
+                        seasonNumber = baseEp.season_number,
+                        episodeNumber = baseEp.episode_number,
                         title = resolvedTitle,
                         overview = resolvedOverview,
                         stillUrl = resolvedStill,
@@ -797,8 +858,8 @@ class MovieRepositoryImpl @Inject constructor(
             }
         }
 
-        val meta = addons.getMetaWithEpisodes(tvId, "series") ?: return emptyList()
-        return meta.allEpisodes.filter { it.seasonNumber == seasonNumber }
+        val meta = addons.getMetaWithEpisodes(tvId, "series") ?: return@coroutineScope emptyList()
+        meta.allEpisodes.filter { it.seasonNumber == seasonNumber }
     }
 
     private fun mapCast(rawCast: List<TmdbCastMember>): List<CastMemberInfo> = rawCast
@@ -811,11 +872,11 @@ class MovieRepositoryImpl @Inject constructor(
                 id = member.id,
                 name = member.name.trim(),
                 character = member.character.orEmpty().trim(),
-                profileUrl = member.profile_path.toTmdbImageUrl("w185")
+                profileUrl = member.profile_path.toTmdbImageUrl("h632")
             )
         }
 
-    private fun mapTrailers(rawVideos: List<TmdbVideoItem>): List<TrailerInfo> = rawVideos
+    private fun mapTrailers(rawVideos: List<TmdbVideoItem>, isArabicUi: Boolean): List<TrailerInfo> = rawVideos
         .filter { it.site.equals("YouTube", ignoreCase = true) && it.key.isNotBlank() }
         .distinctBy { it.key }
         .sortedWith(
@@ -827,7 +888,7 @@ class MovieRepositoryImpl @Inject constructor(
         .map { video ->
             TrailerInfo(
                 id = video.id.ifBlank { video.key },
-                name = video.name.ifBlank { "إعلان تشويقي" },
+                name = video.name.ifBlank { if (isArabicUi) "إعلان تشويقي" else "Official Trailer" },
                 youtubeKey = video.key,
                 type = video.type.ifBlank { "Trailer" }
             )
@@ -851,7 +912,8 @@ class MovieRepositoryImpl @Inject constructor(
         firstAirDate: String?,
         lastAirDate: String?,
         inProduction: Boolean,
-        status: String?
+        status: String?,
+        isArabicUi: Boolean
     ): String {
         val startYear = extractFourDigitYear(firstAirDate)
         val endYear = extractFourDigitYear(lastAirDate)
@@ -861,7 +923,7 @@ class MovieRepositoryImpl @Inject constructor(
         return when {
             startYear.isBlank() && endYear.isNotBlank() -> endYear
             startYear.isBlank() -> ""
-            ongoing -> "$startYear - مستمر"
+            ongoing -> "$startYear - ${if (isArabicUi) "مستمر" else "Ongoing"}"
             endYear.isNotBlank() && endYear != startYear -> "$startYear - $endYear"
             else -> startYear
         }
@@ -876,26 +938,64 @@ class MovieRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun translateMediaStatus(status: String?, isSeries: Boolean): String {
-        return when (status?.trim()?.lowercase()) {
-            "returning series" -> "مستمر"
-            "ended" -> "منتهي"
-            "canceled", "cancelled" -> "ملغى"
-            "in production" -> "قيد الإنتاج"
-            "post production" -> "ما بعد الإنتاج"
-            "planned" -> "مخطط له"
-            "released" -> if (isSeries) "منتهي" else "تم الإصدار"
-            "rumored" -> "مُشاع"
-            else -> ""
+    private fun translateMediaStatus(status: String?, isSeries: Boolean, isArabicUi: Boolean): String {
+        val normalized = status?.trim()?.lowercase().orEmpty()
+        return if (isArabicUi) {
+            when (normalized) {
+                "returning series" -> "مستمر"
+                "ended" -> "منتهي"
+                "canceled", "cancelled" -> "ملغى"
+                "in production" -> "قيد الإنتاج"
+                "post production" -> "ما بعد الإنتاج"
+                "planned" -> "مخطط له"
+                "released" -> if (isSeries) "منتهي" else "تم الإصدار"
+                "rumored" -> "مُشاع"
+                else -> ""
+            }
+        } else {
+            when (normalized) {
+                "returning series" -> "Ongoing"
+                "ended" -> "Ended"
+                "canceled", "cancelled" -> "Canceled"
+                "in production" -> "In Production"
+                "post production" -> "Post Production"
+                "planned" -> "Planned"
+                "released" -> if (isSeries) "Ended" else "Released"
+                "rumored" -> "Rumored"
+                else -> status?.trim().orEmpty()
+            }
         }
     }
 
-    private fun translateLanguageCode(code: String?): String {
+    private fun translateLanguageCode(code: String?, isArabicUi: Boolean): String {
         val normalized = code?.trim()?.lowercase().orEmpty()
         if (normalized.isBlank()) return ""
-        return LANGUAGE_NAMES_AR[normalized] ?: runCatching {
-            java.util.Locale(normalized).getDisplayLanguage(java.util.Locale("ar"))
+        val localeTag = if (isArabicUi) "ar" else "en"
+        if (isArabicUi) {
+            LANGUAGE_NAMES_AR[normalized]?.let { return it }
+        } else {
+            LANGUAGE_NAMES_EN[normalized]?.let { return it }
+        }
+        return runCatching {
+            java.util.Locale(normalized).getDisplayLanguage(java.util.Locale(localeTag))
+                .replaceFirstChar { it.uppercase() }
         }.getOrDefault(normalized.uppercase())
+    }
+
+    private fun normalizeCategoryKey(category: String): String = when (category.trim().lowercase()) {
+        "الكل", "all" -> "all"
+        "قنوات", "channels", "live" -> "channels"
+        "أفلام", "movies" -> "movies"
+        "مسلسلات", "series" -> "series"
+        "أنمي", "anime", "animation" -> "anime"
+        "أكشن", "action" -> "action"
+        "دراما", "drama" -> "drama"
+        "كوميديا", "comedy" -> "comedy"
+        "إثارة", "thriller" -> "thriller"
+        "رعب", "horror" -> "horror"
+        "خيال علمي", "sci-fi", "scifi", "science fiction" -> "scifi"
+        "مغامرة", "adventure" -> "adventure"
+        else -> category.trim().lowercase()
     }
 
     suspend fun addToFavorites(movie: Movie) =
@@ -930,25 +1030,51 @@ class MovieRepositoryImpl @Inject constructor(
             "ru" to "الروسية",
             "th" to "التايلاندية"
         )
+        val LANGUAGE_NAMES_EN = mapOf(
+            "en" to "English",
+            "ar" to "Arabic",
+            "ja" to "Japanese",
+            "ko" to "Korean",
+            "es" to "Spanish",
+            "fr" to "French",
+            "de" to "German",
+            "tr" to "Turkish",
+            "hi" to "Hindi",
+            "zh" to "Chinese",
+            "it" to "Italian",
+            "pt" to "Portuguese",
+            "ru" to "Russian",
+            "th" to "Thai"
+        )
         val MOVIE_GENRE_MAP = mapOf(
-            "أكشن" to "28",
-            "دراما" to "18",
-            "كوميديا" to "35",
-            "إثارة" to "53",
-            "رعب" to "27",
-            "خيال علمي" to "878",
-            "مغامرة" to "12",
-            "أنمي" to "16"
+            "action" to "28", "أكشن" to "28",
+            "drama" to "18", "دراما" to "18",
+            "comedy" to "35", "كوميديا" to "35",
+            "thriller" to "53", "إثارة" to "53",
+            "horror" to "27", "رعب" to "27",
+            "scifi" to "878", "sci-fi" to "878", "خيال علمي" to "878",
+            "adventure" to "12", "مغامرة" to "12",
+            "anime" to "16", "أنمي" to "16"
         )
         val TV_GENRE_MAP = mapOf(
-            "أكشن" to "10759",
-            "دراما" to "18",
-            "كوميديا" to "35",
-            "إثارة" to "9648|80",
-            "رعب" to "9648|10765",
-            "خيال علمي" to "10765",
-            "مغامرة" to "10759",
-            "أنمي" to "16"
+            "action" to "10759", "أكشن" to "10759",
+            "drama" to "18", "دراما" to "18",
+            "comedy" to "35", "كوميديا" to "35",
+            "thriller" to "9648|80", "إثارة" to "9648|80",
+            "horror" to "9648|10765", "رعب" to "9648|10765",
+            "scifi" to "10765", "sci-fi" to "10765", "خيال علمي" to "10765",
+            "adventure" to "10759", "مغامرة" to "10759",
+            "anime" to "16", "أنمي" to "16"
+        )
+        val GENRE_ALIASES = mapOf(
+            "action" to listOf("action", "أكشن"),
+            "drama" to listOf("drama", "دراما"),
+            "comedy" to listOf("comedy", "كوميديا"),
+            "thriller" to listOf("thriller", "إثارة"),
+            "horror" to listOf("horror", "رعب"),
+            "scifi" to listOf("sci-fi", "science fiction", "خيال علمي"),
+            "adventure" to listOf("adventure", "مغامرة"),
+            "anime" to listOf("anime", "animation", "أنمي")
         )
     }
 }

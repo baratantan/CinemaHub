@@ -1,6 +1,7 @@
 package com.cinemahub.app.presentation.screens.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -47,8 +48,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -56,18 +57,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.data.network.stremio.EpisodeInfo
 import com.cinemahub.app.data.network.stremio.LiveChannel
 import com.cinemahub.app.data.network.stremio.SeasonInfo
 import com.cinemahub.app.presentation.components.AutoDirectionalText
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
@@ -92,9 +96,11 @@ fun PlayerLoadingBackdrop(
         enter = fadeIn(),
         exit = fadeOut()
     ) {
+        val strings = LocalAppStrings.current
         val fullBgArt = backdropUrl.ifBlank { posterUrl }
         val centerCardArt = if (isLiveMode) posterUrl.ifBlank { backdropUrl } else posterUrl.ifBlank { backdropUrl }
 
+        val context = LocalContext.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -103,12 +109,18 @@ fun PlayerLoadingBackdrop(
         ) {
             if (fullBgArt.isNotBlank()) {
                 AsyncImage(
-                    model = fullBgArt,
+                    model = ImageRequest.Builder(context)
+                        .data(ImageUrlUtils.upgradeHeroImageUrl(fullBgArt))
+                        .size(1080, 1920)
+                        .precision(Precision.INEXACT)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = title,
                     modifier = Modifier
                         .fillMaxSize()
                         .blur(20.dp),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter
                 )
             }
 
@@ -143,14 +155,21 @@ fun PlayerLoadingBackdrop(
                         color = Color(0xAA0C101B),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
                     ) {
+                        val centerArtUrl = if (isLiveMode) centerCardArt else ImageUrlUtils.upgradePosterCardUrl(centerCardArt)
                         AsyncImage(
-                            model = centerCardArt,
+                            model = ImageRequest.Builder(context)
+                                .data(centerArtUrl)
+                                .size(320, 440)
+                                .precision(Precision.INEXACT)
+                                .crossfade(true)
+                                .build(),
                             contentDescription = title,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(if (isLiveMode) 12.dp else 0.dp)
                                 .clip(RoundedCornerShape(16.dp)),
-                            contentScale = if (isLiveMode) ContentScale.Fit else ContentScale.Crop
+                            contentScale = if (isLiveMode) ContentScale.Fit else ContentScale.Crop,
+                            alignment = if (isLiveMode) Alignment.Center else Alignment.TopCenter
                         )
                     }
                 }
@@ -190,7 +209,7 @@ fun PlayerLoadingBackdrop(
                 )
 
                 Text(
-                    text = if (isLiveMode) "جاري الاتصال بالبث المباشر..." else "جاري تحضير الفيديو...",
+                    text = if (isLiveMode) strings.liveTvLoadingStreams else strings.loading,
                     color = TextSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
@@ -200,7 +219,7 @@ fun PlayerLoadingBackdrop(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalAnimationApi::class)
 @Composable
 fun EpisodesPlayerDrawer(
     visible: Boolean,
@@ -209,6 +228,8 @@ fun EpisodesPlayerDrawer(
     episodes: List<EpisodeInfo>,
     currentSeasonNumber: Int?,
     currentEpisodeNumber: Int?,
+    seriesBackdropUrl: String = "",
+    seriesPosterUrl: String = "",
     isLoadingEpisodes: Boolean,
     isSwitching: Boolean,
     switchError: String?,
@@ -216,162 +237,172 @@ fun EpisodesPlayerDrawer(
     onSelectEpisode: (EpisodeInfo) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val fallbackArtworkUrl = seriesBackdropUrl.trim().ifBlank { seriesPosterUrl.trim() }
+    val drawerShape = if (strings.isRtl) {
+        RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 22.dp, bottomEnd = 22.dp)
+    } else {
+        RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+    }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInHorizontally(initialOffsetX = { it / 2 }),
-        exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it / 2 })
+        enter = fadeIn(),
+        exit = fadeOut()
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.52f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        ) {
+            Surface(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f))
+                    .align(AbsoluteAlignment.CenterRight)
+                    .animateEnterExit(
+                        enter = slideInHorizontally(initialOffsetX = { it }),
+                        exit = slideOutHorizontally(targetOffsetX = { it })
+                    )
+                    .fillMaxHeight()
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth(0.86f)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismiss
+                        onClick = {}
                     )
+                    .testTag("player_episodes_drawer"),
+                color = Color(0xED0B0E19),
+                shape = drawerShape,
+                border = BorderStroke(1.dp, GlassBorder)
             ) {
-                Surface(
+                Column(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .widthIn(max = 380.dp)
-                        .fillMaxWidth(0.86f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                        .testTag("player_episodes_drawer"),
-                    color = Color(0xED0B0E19),
-                    shape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
-                    border = BorderStroke(1.dp, GlassBorder)
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(vertical = 12.dp)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                            .padding(vertical = 12.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Text(
+                            text = strings.drawerSeasonsAndEpisodes,
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.close, tint = Color.White)
+                        }
+                    }
+
+                    if (seasons.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        ) {
+                            items(seasons, key = { it.seasonNumber }) { season ->
+                                val selected = selectedSeason == season.seasonNumber
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectSeason(season.seasonNumber) },
+                                    label = {
+                                        AutoDirectionalText(
+                                            text = strings.formatSeasonNumberLabel(season.seasonNumber, season.name),
+                                            color = if (selected) Color.White else TextSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            alignLtrLeft = false
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PrimaryRed,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = BackgroundSecondary,
+                                        labelColor = TextSecondary
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        borderColor = GlassBorder,
+                                        selectedBorderColor = PrimaryRed
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    if (isSwitching) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = PrimaryRed,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = strings.streamsLoadingText,
+                                color = AccentGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (!switchError.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            color = ErrorColor.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
-                                text = "المواسم والحلقات",
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                text = switchError,
+                                color = ErrorColor,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(10.dp)
                             )
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Filled.Close, contentDescription = "إغلاق", tint = Color.White)
-                            }
                         }
+                    }
 
-                        if (seasons.isNotEmpty()) {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(vertical = 6.dp)
+                    when {
+                        isLoadingEpisodes -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
                             ) {
-                                items(seasons, key = { it.seasonNumber }) { season ->
-                                    val selected = selectedSeason == season.seasonNumber
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { onSelectSeason(season.seasonNumber) },
-                                        label = {
-                                            AutoDirectionalText(
-                                                text = season.name,
-                                                color = if (selected) Color.White else TextSecondary,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                alignLtrLeft = false
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(50),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = PrimaryRed,
-                                            selectedLabelColor = Color.White,
-                                            containerColor = BackgroundSecondary,
-                                            labelColor = TextSecondary
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            borderColor = GlassBorder,
-                                            selectedBorderColor = PrimaryRed
-                                        )
-                                    )
-                                }
+                                CircularProgressIndicator(color = PrimaryRed)
                             }
                         }
 
-                        if (isSwitching) {
-                            Row(
+                        episodes.isEmpty() -> {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    color = PrimaryRed,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "جاري جلب روابط الحلقة وتشغيلها...",
-                                    color = AccentGold,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-
-                        if (!switchError.isNullOrBlank()) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                color = ErrorColor.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(12.dp)
+                                    .fillMaxSize()
+                                    .padding(20.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = switchError,
-                                    color = ErrorColor,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(10.dp)
+                                    text = strings.drawerNoEpisodesInSeason,
+                                    color = TextSecondary,
+                                    fontSize = 13.sp
                                 )
                             }
                         }
-
-                        when {
-                            isLoadingEpisodes -> {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(color = PrimaryRed)
-                                }
-                            }
-
-                            episodes.isEmpty() -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "لا توجد حلقات متاحة لهذا الموسم.",
-                                        color = TextSecondary,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
 
                             else -> {
                                 LazyColumn(
@@ -407,12 +438,20 @@ fun EpisodesPlayerDrawer(
                                                         .background(BackgroundPrimary),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    if (ep.stillUrl.isNotBlank()) {
+                                                    val episodeThumbUrl = ep.stillUrl.trim().ifBlank { fallbackArtworkUrl }
+                                                    if (episodeThumbUrl.isNotBlank()) {
+                                                        val context = LocalContext.current
                                                         AsyncImage(
-                                                            model = ep.stillUrl,
-                                                            contentDescription = ep.title,
+                                                            model = ImageRequest.Builder(context)
+                                                                .data(ImageUrlUtils.upgradeThumbnailUrl(episodeThumbUrl))
+                                                                .size(280, 170)
+                                                                .precision(Precision.INEXACT)
+                                                                .crossfade(true)
+                                                                .build(),
+                                                            contentDescription = ep.title.ifBlank { strings.formatEpisodeBadge(ep.episodeNumber) },
                                                             modifier = Modifier.fillMaxSize(),
-                                                            contentScale = ContentScale.Crop
+                                                            contentScale = ContentScale.Crop,
+                                                            alignment = Alignment.TopCenter
                                                         )
                                                     }
                                                     Surface(
@@ -431,34 +470,43 @@ fun EpisodesPlayerDrawer(
                                                     }
                                                 }
 
-                                                Column(modifier = Modifier.weight(1f)) {
+                                                val hasDistinctTitle = !isDuplicateOrGenericEpisodeTitle(
+                                                    title = ep.title,
+                                                    episodeNumber = ep.episodeNumber
+                                                )
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
                                                         Text(
-                                                            text = "الحلقة ${ep.episodeNumber}",
-                                                            color = if (isCurrent) PrimaryRed else AccentGold,
-                                                            fontSize = 11.sp,
+                                                            text = strings.formatEpisodeBadge(ep.episodeNumber),
+                                                            color = if (isCurrent) PrimaryRed else if (hasDistinctTitle) AccentGold else TextPrimary,
+                                                            fontSize = if (hasDistinctTitle) 11.sp else 13.sp,
                                                             fontWeight = FontWeight.Bold
                                                         )
                                                         if (isCurrent) {
                                                             Text(
-                                                                text = "• يعرض الآن",
+                                                                text = if (strings.isRtl) "• يعرض الآن" else "• Playing",
                                                                 color = Color.White,
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.Bold
                                                             )
                                                         }
                                                     }
-                                                    AutoDirectionalText(
-                                                        text = ep.title,
-                                                        color = TextPrimary,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                    if (hasDistinctTitle) {
+                                                        AutoDirectionalText(
+                                                            text = ep.title.trim(),
+                                                            color = TextPrimary,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -470,9 +518,9 @@ fun EpisodesPlayerDrawer(
                 }
             }
         }
-    }
 }
 
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun ChannelsPlayerDrawer(
     visible: Boolean,
@@ -487,175 +535,184 @@ fun ChannelsPlayerDrawer(
     onSelectChannel: (LiveChannel) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val drawerShape = if (strings.isRtl) {
+        RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 22.dp, bottomEnd = 22.dp)
+    } else {
+        RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+    }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInHorizontally(initialOffsetX = { it / 2 }),
-        exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it / 2 })
+        enter = fadeIn(),
+        exit = fadeOut()
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.52f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        ) {
+            Surface(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f))
+                    .align(AbsoluteAlignment.CenterRight)
+                    .animateEnterExit(
+                        enter = slideInHorizontally(initialOffsetX = { it }),
+                        exit = slideOutHorizontally(targetOffsetX = { it })
+                    )
+                    .fillMaxHeight()
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth(0.86f)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismiss
+                        onClick = {}
                     )
+                    .testTag("player_channels_drawer"),
+                color = Color(0xED0B0E19),
+                shape = drawerShape,
+                border = BorderStroke(1.dp, GlassBorder)
             ) {
-                Surface(
+                Column(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .widthIn(max = 380.dp)
-                        .fillMaxWidth(0.86f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                        .testTag("player_channels_drawer"),
-                    color = Color(0xED0B0E19),
-                    shape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
-                    border = BorderStroke(1.dp, GlassBorder)
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(vertical = 12.dp)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                            .padding(vertical = 12.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = strings.drawerLiveChannelsTitle,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Surface(
+                                color = PrimaryRed,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = strings.drawerLiveBadge,
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.close, tint = Color.White)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        placeholder = {
+                            Text(strings.drawerChannelsSearchHint, color = TextSecondary, fontSize = 12.sp)
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchChange("") }) {
+                                    Icon(Icons.Filled.Clear, contentDescription = strings.clearSearch, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(50),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedContainerColor = BackgroundSecondary,
+                            unfocusedContainerColor = BackgroundSecondary,
+                            focusedBorderColor = PrimaryRed,
+                            unfocusedBorderColor = GlassBorder,
+                            cursorColor = PrimaryRed
+                        )
+                    )
+
+                    if (isSwitching) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "القنوات المباشرة",
-                                    color = Color.White,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Surface(
-                                    color = PrimaryRed,
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Text(
-                                        text = "LIVE",
-                                        color = Color.White,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Filled.Close, contentDescription = "إغلاق", tint = Color.White)
-                            }
+                            CircularProgressIndicator(
+                                color = PrimaryRed,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = strings.liveTvLoadingStreams,
+                                color = AccentGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
+                    }
 
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchChange,
+                    if (!switchError.isNullOrBlank()) {
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
-                            placeholder = {
-                                Text("ابحث عن قناة...", color = TextSecondary, fontSize = 12.sp)
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Filled.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onSearchChange("") }) {
-                                        Icon(Icons.Filled.Clear, contentDescription = "مسح", tint = TextSecondary, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(50),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                focusedContainerColor = BackgroundSecondary,
-                                unfocusedContainerColor = BackgroundSecondary,
-                                focusedBorderColor = PrimaryRed,
-                                unfocusedBorderColor = GlassBorder,
-                                cursorColor = PrimaryRed
+                            color = ErrorColor.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = switchError,
+                                color = ErrorColor,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(10.dp)
                             )
-                        )
+                        }
+                    }
 
-                        if (isSwitching) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    when {
+                        isLoadingChannels && channels.isEmpty() -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(
-                                    color = PrimaryRed,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "جاري الانتقال إلى القناة...",
-                                    color = AccentGold,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                CircularProgressIndicator(color = PrimaryRed)
                             }
                         }
 
-                        if (!switchError.isNullOrBlank()) {
-                            Surface(
+                        channels.isEmpty() -> {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                color = ErrorColor.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(12.dp)
+                                    .fillMaxSize()
+                                    .padding(20.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = switchError,
-                                    color = ErrorColor,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(10.dp)
+                                    text = strings.drawerNoChannels,
+                                    color = TextSecondary,
+                                    fontSize = 13.sp
                                 )
                             }
                         }
-
-                        when {
-                            isLoadingChannels && channels.isEmpty() -> {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(color = PrimaryRed)
-                                }
-                            }
-
-                            channels.isEmpty() -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "لا توجد قنوات متاحة حالياً.",
-                                        color = TextSecondary,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
 
                             else -> {
                                 LazyColumn(
@@ -699,8 +756,14 @@ fun ChannelsPlayerDrawer(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     if (ch.logoUrl.isNotBlank()) {
+                                                        val context = LocalContext.current
                                                         AsyncImage(
-                                                            model = ch.logoUrl,
+                                                            model = ImageRequest.Builder(context)
+                                                                .data(ch.logoUrl)
+                                                                .size(160, 120)
+                                                                .precision(Precision.INEXACT)
+                                                                .crossfade(true)
+                                                                .build(),
                                                             contentDescription = ch.name,
                                                             modifier = Modifier
                                                                 .fillMaxSize()
@@ -740,7 +803,7 @@ fun ChannelsPlayerDrawer(
                                                         )
                                                         if (isCurrent) {
                                                             Text(
-                                                                text = "• يعرض الآن",
+                                                                text = if (strings.isRtl) "• يعرض الآن" else "• Live Now",
                                                                 color = PrimaryRed,
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.Bold
@@ -758,5 +821,18 @@ fun ChannelsPlayerDrawer(
                 }
             }
         }
+}
+
+private fun isDuplicateOrGenericEpisodeTitle(title: String, episodeNumber: Int): Boolean {
+    val trimmed = title.trim().trimEnd(':', '-', '.', '•').trim()
+    if (trimmed.isBlank()) return true
+    val normalized = trimmed.replace(Regex("\\s+"), " ")
+    if (normalized == episodeNumber.toString() || normalized == episodeNumber.toString().padStart(2, '0')) {
+        return true
     }
+    val genericPattern = Regex(
+        "^(?:الحلقة|حلقة|episode|ep\\.?|e)\\s*0*$episodeNumber$",
+        RegexOption.IGNORE_CASE
+    )
+    return genericPattern.matches(normalized)
 }

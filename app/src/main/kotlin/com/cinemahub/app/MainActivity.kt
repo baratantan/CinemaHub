@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,8 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.presentation.navigation.CinemaHubApp
 import com.cinemahub.app.presentation.screens.CinemaHubSplashScreen
+import com.cinemahub.app.ui.localization.AppLanguage
+import com.cinemahub.app.ui.localization.CinemaHubLocalizedRoot
 import com.cinemahub.app.ui.theme.CinemaHubTheme
 import com.google.accompanist.systemuicontroller.rememberSystemUiController
 import dagger.hilt.android.AndroidEntryPoint
@@ -70,22 +74,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
+            val languageCode by CinemaHubPreferences.observeAppLanguage(this)
+                .collectAsState(initial = CinemaHubPreferences.cachedLanguageCode)
             CinemaHubTheme {
-                val systemUiController = rememberSystemUiController()
-                systemUiController.setStatusBarColor(color = Color.Transparent, darkIcons = false)
-                systemUiController.setNavigationBarColor(color = Color.Transparent, darkIcons = false)
-                var showBrandSplash by remember { mutableStateOf(true) }
-                LaunchedEffect(Unit) {
-                    delay(2_250L)
-                    showBrandSplash = false
-                }
-                Surface(modifier = Modifier.background(Color(0xFF07080D))) {
-                    Box(Modifier.fillMaxSize()) {
-                        CinemaHubApp()
-                        CinemaHubSplashScreen(
-                            visible = showBrandSplash,
-                            onFinished = { showBrandSplash = false }
-                        )
+                CinemaHubLocalizedRoot(language = AppLanguage.fromCode(languageCode)) {
+                    val systemUiController = rememberSystemUiController()
+                    systemUiController.setStatusBarColor(color = Color.Transparent, darkIcons = false)
+                    systemUiController.setNavigationBarColor(color = Color.Transparent, darkIcons = false)
+                    var showBrandSplash by remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        delay(2_250L)
+                        showBrandSplash = false
+                    }
+                    Surface(modifier = Modifier.background(Color(0xFF07080D))) {
+                        Box(Modifier.fillMaxSize()) {
+                            CinemaHubApp()
+                            CinemaHubSplashScreen(
+                                visible = showBrandSplash,
+                                onFinished = { showBrandSplash = false }
+                            )
+                        }
                     }
                 }
             }

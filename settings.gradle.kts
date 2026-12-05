@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CineStream"
+rootProject.name = "CinemaHub"
 include(":app")

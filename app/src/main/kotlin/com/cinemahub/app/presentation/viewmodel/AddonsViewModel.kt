@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinemahub.app.data.network.stremio.StremioAddonRepository
 import com.cinemahub.app.domain.model.StremioAddonEntity
+import com.cinemahub.app.ui.localization.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,9 +50,10 @@ class AddonsViewModel @Inject constructor(
     }
 
     fun installAddon(rawUrl: String = _urlInput.value) {
+        val strings = AppStrings.current()
         val trimmed = rawUrl.trim()
         if (trimmed.isBlank()) {
-            _errorMessage.value = "أدخل رابط manifest.json الخاص بالإضافة"
+            _errorMessage.value = strings.addonsUrlRequiredError
             return
         }
         viewModelScope.launch {
@@ -63,13 +65,21 @@ class AddonsViewModel @Inject constructor(
                 _urlInput.value = ""
                 val channelCount = addonRepository.liveCatalogState.value.channels
                     .count { it.addonBaseUrl == installed.baseUrl }
-                _statusMessage.value = if (channelCount > 0) {
-                    "تم تثبيت ${installed.name} (v${installed.version}) وجلب $channelCount قناة مباشرة"
+                _statusMessage.value = if (strings.isRtl) {
+                    if (channelCount > 0) {
+                        "تم تثبيت ${installed.name} (v${installed.version}) وجلب $channelCount قناة مباشرة"
+                    } else {
+                        "تم تثبيت ${installed.name} (v${installed.version}) بنجاح"
+                    }
                 } else {
-                    "تم تثبيت ${installed.name} (v${installed.version}) بنجاح"
+                    if (channelCount > 0) {
+                        "Installed ${installed.name} (v${installed.version}) with $channelCount live channels"
+                    } else {
+                        "Installed ${installed.name} (v${installed.version}) successfully"
+                    }
                 }
             }.onFailure { error ->
-                _errorMessage.value = error.message ?: "تعذر قراءة ملف manifest.json"
+                _errorMessage.value = error.message ?: strings.addonsManifestError
             }
             _isInstalling.value = false
         }
@@ -84,11 +94,12 @@ class AddonsViewModel @Inject constructor(
     fun removeAddon(baseUrl: String) {
         viewModelScope.launch {
             addonRepository.removeAddon(baseUrl)
-            _statusMessage.value = "تم حذف الإضافة"
+            _statusMessage.value = AppStrings.current().addonsRemovedStatus
         }
     }
 
     fun refreshAddon(baseUrl: String) {
+        val strings = AppStrings.current()
         viewModelScope.launch {
             _refreshingBaseUrl.value = baseUrl
             _errorMessage.value = null
@@ -96,14 +107,22 @@ class AddonsViewModel @Inject constructor(
                 .onSuccess { updated ->
                     val channelCount = addonRepository.liveCatalogState.value.channels
                         .count { it.addonBaseUrl == updated.baseUrl }
-                    _statusMessage.value = if (channelCount > 0) {
-                        "تم تحديث ${updated.name} ($channelCount قناة مباشرة)"
+                    _statusMessage.value = if (strings.isRtl) {
+                        if (channelCount > 0) {
+                            "تم تحديث ${updated.name} ($channelCount قناة مباشرة)"
+                        } else {
+                            "تم تحديث ${updated.name}"
+                        }
                     } else {
-                        "تم تحديث ${updated.name}"
+                        if (channelCount > 0) {
+                            "Updated ${updated.name} ($channelCount live channels)"
+                        } else {
+                            "Updated ${updated.name}"
+                        }
                     }
                 }
                 .onFailure { error ->
-                    _errorMessage.value = error.message ?: "تعذر تحديث بيانات الإضافة"
+                    _errorMessage.value = error.message ?: strings.addonsRefreshFailedError
                 }
             _refreshingBaseUrl.value = null
         }

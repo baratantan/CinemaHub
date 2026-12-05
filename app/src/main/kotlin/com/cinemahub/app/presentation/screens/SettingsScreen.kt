@@ -1,5 +1,6 @@
 package com.cinemahub.app.presentation.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,10 +9,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Wifi
@@ -32,6 +33,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.cinemahub.app.data.preferences.AppSettings
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.presentation.viewmodel.AddonsViewModel
+import com.cinemahub.app.ui.localization.AppLanguage
+import com.cinemahub.app.ui.localization.LocalAppLanguage
+import com.cinemahub.app.ui.localization.LocalAppStrings
+import com.cinemahub.app.ui.localization.directionalBackIcon
+import com.cinemahub.app.ui.localization.directionalChevronIcon
 import com.cinemahub.app.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -43,6 +49,8 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val strings = LocalAppStrings.current
+    val currentLanguage = LocalAppLanguage.current
     val settings by CinemaHubPreferences.observe(context).collectAsState(initial = AppSettings())
     val addons by addonsViewModel.addons.collectAsState()
     var serverUrlInput by remember(settings.streamingServerUrl) { mutableStateOf(settings.streamingServerUrl) }
@@ -68,17 +76,101 @@ fun SettingsScreen(
                     onClick = onBackClick,
                     modifier = Modifier.testTag("settings_back_button")
                 ) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "رجوع", tint = TextPrimary)
+                    Icon(directionalBackIcon(), contentDescription = strings.back, tint = TextPrimary)
                 }
             }
             Column {
-                Text("الإعدادات", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text("إضافات Stremio وإعدادات التشغيل", color = TextSecondary, fontSize = 14.sp)
+                Text(strings.settingsTitle, color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(strings.settingsSubtitle, color = TextSecondary, fontSize = 14.sp)
             }
         }
         Spacer(Modifier.height(24.dp))
 
-        SectionTitle("إضافات Stremio")
+        SectionTitle(strings.settingsLanguageSection)
+        SettingsCard {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(color = PrimaryRed.copy(alpha = 0.16f), shape = CircleShape) {
+                        Icon(
+                            imageVector = Icons.Filled.Language,
+                            contentDescription = null,
+                            tint = PrimaryRed,
+                            modifier = Modifier.padding(10.dp).size(20.dp)
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = strings.settingsLanguageTitle,
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = strings.settingsLanguageDescription,
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppLanguage.values().forEach { langOption ->
+                        val selected = currentLanguage == langOption
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    scope.launch {
+                                        CinemaHubPreferences.setAppLanguage(context, langOption.code)
+                                    }
+                                }
+                                .testTag("language_option_${langOption.code}"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) PrimaryRed.copy(alpha = 0.18f) else BackgroundTertiary,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) PrimaryRed else GlassBorder
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = PrimaryRed,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = langOption.nativeLabel,
+                                    color = if (selected) TextPrimary else TextSecondary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        SectionTitle(strings.settingsAddonsSection)
         SettingsCard {
             Row(
                 modifier = Modifier
@@ -100,27 +192,27 @@ fun SettingsScreen(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "مدير إضافات Stremio",
+                        text = strings.settingsAddonsManagerTitle,
                         color = TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "$enabledAddonsCount إضافات مفعّلة ($streamAddonsCount للبث) • محفوظة في Room",
+                        text = strings.formatAddonsSummary(enabledAddonsCount, streamAddonsCount),
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
                 }
                 Icon(
-                    imageVector = Icons.Filled.KeyboardArrowRight,
-                    contentDescription = "فتح مدير الإضافات",
+                    imageVector = directionalChevronIcon(),
+                    contentDescription = strings.settingsAddonsManagerDescOpen,
                     tint = TextSecondary
                 )
             }
         }
 
         Spacer(Modifier.height(24.dp))
-        SectionTitle("خادم بث التورنت / المحلي (اختياري)")
+        SectionTitle(strings.settingsStreamingServerSection)
         SettingsCard {
             Column(Modifier.padding(16.dp)) {
                 Row(
@@ -137,13 +229,13 @@ fun SettingsScreen(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "عنوان Stremio Streaming Server",
+                            strings.settingsStreamingServerTitle,
                             color = TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
                         Text(
-                            "لتشغيل روابط Torrent / infoHash مباشرة داخل ExoPlayer عبر خادم محلي (مثل http://127.0.0.1:11470)",
+                            strings.settingsStreamingServerDesc,
                             color = TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -183,12 +275,12 @@ fun SettingsScreen(
                         modifier = Modifier.height(52.dp).testTag("save_streaming_server_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
                     ) {
-                        Text("حفظ", color = Color.White)
+                        Text(strings.save, color = Color.White)
                     }
                 }
                 if (serverSavedFeedback) {
                     Text(
-                        "تم حفظ عنوان خادم البث.",
+                        strings.settingsStreamingServerSaved,
                         color = SuccessColor,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 6.dp)
@@ -198,12 +290,12 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(24.dp))
-        SectionTitle("المظهر والتجربة")
+        SectionTitle(strings.settingsAppearanceSection)
         SettingsCard {
             PreferenceRow(
                 Icons.Filled.Palette,
-                "المظهر الداكن",
-                "استخدم ألواناً مريحة للمشاهدة ليلاً",
+                strings.settingsDarkThemeTitle,
+                strings.settingsDarkThemeDesc,
                 settings.isDarkTheme
             ) {
                 scope.launch { CinemaHubPreferences.setDarkTheme(context, it) }
@@ -211,12 +303,12 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(24.dp))
-        SectionTitle("التفضيلات")
+        SectionTitle(strings.settingsPreferencesSection)
         SettingsCard {
             PreferenceRow(
                 Icons.Filled.Notifications,
-                "التنبيهات",
-                "التنبيهات عند توفر محتوى جديد",
+                strings.settingsNotificationsTitle,
+                strings.settingsNotificationsDesc,
                 settings.notificationsEnabled
             ) {
                 scope.launch { CinemaHubPreferences.setNotificationsEnabled(context, it) }
@@ -224,8 +316,8 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 Icons.Filled.Wifi,
-                "التنزيل عبر Wi-Fi فقط",
-                "حفظ بيانات الهاتف عند التنزيل",
+                strings.settingsWifiOnlyTitle,
+                strings.settingsWifiOnlyDesc,
                 settings.wifiOnlyDownloads
             ) {
                 scope.launch { CinemaHubPreferences.setWifiOnlyDownloads(context, it) }

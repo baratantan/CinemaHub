@@ -8,6 +8,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.presentation.components.MediaGridScreenContent
 import com.cinemahub.app.presentation.viewmodel.ExploreGridViewModel
+import com.cinemahub.app.ui.localization.LocalAppStrings
 
 @Composable
 fun AnimeScreen(
@@ -15,6 +16,7 @@ fun AnimeScreen(
     onBackClick: () -> Unit = {},
     onMovieClick: (Movie) -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
     LaunchedEffect(Unit) {
         viewModel.initialize(mode = "anime")
     }
@@ -28,8 +30,8 @@ fun AnimeScreen(
     val errorMessage by viewModel.errorMessage.collectAsState()
 
     MediaGridScreenContent(
-        title = "عالم الأنمي",
-        subtitle = "أعمال الأنمي الياباني",
+        title = strings.animeScreenTitle,
+        subtitle = strings.animeSubtitle,
         items = items,
         favoriteKeys = favoriteKeys,
         selectedSort = sortOption,
@@ -43,6 +45,7 @@ fun AnimeScreen(
         onMovieClick = onMovieClick,
         onFavoriteClick = viewModel::toggleFavorite,
         onLoadMore = viewModel::loadNextPage,
-        onRetry = viewModel::retry
+        onRetry = viewModel::retry,
+        onDisposeCancel = viewModel::cancelOngoingLoads
     )
 }

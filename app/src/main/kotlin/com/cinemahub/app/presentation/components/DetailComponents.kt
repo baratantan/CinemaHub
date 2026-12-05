@@ -78,12 +78,16 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.CastMemberInfo
 import com.cinemahub.app.data.network.stremio.EpisodeInfo
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.data.network.stremio.TrailerInfo
 import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.ui.localization.AppStrings
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentBlue
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
@@ -97,7 +101,10 @@ import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 import com.cinemahub.app.ui.theme.TextTertiary
 
-private val streamQualityFilters = listOf("الكل", "4K", "1080p", "720p", "أخرى")
+const val STREAM_FILTER_ALL = "__ALL__"
+const val STREAM_FILTER_OTHER = "__OTHER__"
+
+private val streamQualityFilterKeys = listOf(STREAM_FILTER_ALL, "4K", "1080p", "720p", STREAM_FILTER_OTHER)
 
 fun detectTextDirection(text: String): TextDirection {
     var rtlCount = 0
@@ -151,8 +158,9 @@ fun CastSection(
     modifier: Modifier = Modifier
 ) {
     if (cast.isEmpty()) return
+    val strings = LocalAppStrings.current
     Column(modifier = modifier.fillMaxWidth().padding(top = 18.dp)) {
-        SectionHeader(title = "طاقم العمل")
+        SectionHeader(title = strings.castTitle)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -169,13 +177,20 @@ fun CastSection(
                         border = BorderStroke(1.dp, GlassBorder)
                     ) {
                         if (member.profileUrl.isNotBlank()) {
+                            val context = LocalContext.current
                             AsyncImage(
-                                model = member.profileUrl,
+                                model = ImageRequest.Builder(context)
+                                    .data(member.profileUrl)
+                                    .size(200, 200)
+                                    .precision(Precision.INEXACT)
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = member.name,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter
                             )
                         } else {
                             Box(
@@ -235,8 +250,9 @@ fun TrailersSection(
     modifier: Modifier = Modifier
 ) {
     if (trailers.isEmpty()) return
+    val strings = LocalAppStrings.current
     Column(modifier = modifier.fillMaxWidth().padding(top = 18.dp)) {
-        SectionHeader(title = "الإعلانات")
+        SectionHeader(title = strings.trailersTitle)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -258,11 +274,18 @@ fun TrailersSection(
                                 .fillMaxWidth()
                                 .height(132.dp)
                         ) {
+                            val context = LocalContext.current
                             AsyncImage(
-                                model = trailer.thumbnailUrl,
+                                model = ImageRequest.Builder(context)
+                                    .data(trailer.thumbnailUrl)
+                                    .size(560, 320)
+                                    .precision(Precision.INEXACT)
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = trailer.name,
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter
                             )
                             Box(
                                 modifier = Modifier
@@ -287,7 +310,7 @@ fun TrailersSection(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "تشغيل الإعلان",
+                                        contentDescription = strings.watchNow,
                                         tint = Color.White,
                                         modifier = Modifier.size(26.dp)
                                     )
@@ -301,7 +324,7 @@ fun TrailersSection(
                                 shape = RoundedCornerShape(50)
                             ) {
                                 Text(
-                                    text = translateTrailerType(trailer.type),
+                                    text = strings.translateTrailerType(trailer.type),
                                     color = Color.White,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -328,14 +351,6 @@ fun TrailersSection(
     }
 }
 
-private fun translateTrailerType(type: String): String = when (type.lowercase()) {
-    "trailer" -> "إعلان رسمي"
-    "teaser" -> "تشويقي"
-    "clip" -> "مقطع"
-    "featurette" -> "كواليس"
-    else -> "فيديو"
-}
-
 @Composable
 fun DetailsInfoTable(
     mediaType: String,
@@ -349,42 +364,42 @@ fun DetailsInfoTable(
     imdbId: String?,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val isSeries = !mediaType.equals("movie", ignoreCase = true)
-    val typeLabel = when (mediaType.lowercase()) {
-        "anime" -> "أنمي"
-        "movie" -> "فيلم"
-        else -> "مسلسل"
-    }
+    val typeLabel = strings.mediaTypeLabel(mediaType)
     val rows = buildList {
-        add("النوع" to typeLabel)
+        add(strings.infoTypeTitle to typeLabel)
         if (releaseInfo.isNotBlank()) {
-            add("معلومات الإصدار" to releaseInfo)
+            add(strings.infoReleaseYear to releaseInfo)
         }
         if (statusLabel.isNotBlank()) {
-            add("الحالة" to statusLabel)
+            add(strings.infoStatus to statusLabel)
         }
         if (originalLanguageLabel.isNotBlank()) {
-            add("اللغة الأصلية" to originalLanguageLabel)
+            add(strings.infoOriginalLanguage to originalLanguageLabel)
         }
         if (isSeries && seasonsCount > 0) {
-            val epPart = if (episodesCount > 0) " • $episodesCount حلقة" else ""
-            add("المواسم والحلقات" to "$seasonsCount مواسم$epPart")
+            val seasonTitle = "${strings.infoSeasonsCount} & ${strings.infoEpisodesCount}".let {
+                if (strings.isRtl) "المواسم والحلقات" else "Seasons & Episodes"
+            }
+            add(seasonTitle to strings.formatSeasonsEpisodesSummary(seasonsCount, episodesCount))
         }
         if (runtimeMinutes > 0) {
-            val label = if (isSeries) "متوسط مدة الحلقة" else "المدة"
-            add(label to "$runtimeMinutes دقيقة")
+            val label = if (isSeries) strings.infoAvgEpisodeRuntime else strings.infoRuntime
+            add(label to strings.formatRuntimeDetails(runtimeMinutes))
         }
         if (genres.isNotEmpty()) {
-            add("التصنيفات" to genres.joinToString(" • "))
+            val localizedGenres = genres.joinToString(" • ") { strings.translateGenre(it) }
+            add(strings.infoGenresTitle to localizedGenres)
         }
         if (!imdbId.isNullOrBlank()) {
-            add("معرّف IMDb" to imdbId)
+            add(strings.infoImdbIdTitle to imdbId)
         }
     }
     if (rows.isEmpty()) return
 
     Column(modifier = modifier.fillMaxWidth().padding(top = 18.dp)) {
-        SectionHeader(title = "عرض التفاصيل")
+        SectionHeader(title = strings.detailsTableHeader)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -454,8 +469,9 @@ fun RecommendationsSection(
     modifier: Modifier = Modifier
 ) {
     if (recommendations.isEmpty()) return
+    val strings = LocalAppStrings.current
     Column(modifier = modifier.fillMaxWidth().padding(top = 18.dp)) {
-        SectionHeader(title = "مقترحات مشابهة")
+        SectionHeader(title = strings.recommendationsTitle)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -501,6 +517,7 @@ fun StreamsModalBottomSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -509,271 +526,279 @@ fun StreamsModalBottomSheet(
         containerColor = BackgroundSecondary,
         contentColor = TextPrimary
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 18.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 18.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "مصادر البث (Stremio)",
-                            color = TextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        val subtitleLine = buildString {
-                            append(title)
-                            if (isSeries && selectedEpisode != null) {
-                                append(" • S${selectedEpisode.seasonNumber} E${selectedEpisode.episodeNumber}")
-                            }
-                        }
-                        if (subtitleLine.isNotBlank()) {
-                            AutoDirectionalText(
-                                text = subtitleLine,
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                        if (subtitles.isNotEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Subtitles,
-                                    contentDescription = null,
-                                    tint = AccentBlue,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "تم جلب ${subtitles.size} ملف ترجمة خارجي",
-                                    color = AccentBlue,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = strings.streamsSourcesTitle,
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    val subtitleLine = buildString {
+                        append(title)
+                        if (isSeries && selectedEpisode != null) {
+                            append(" • S${selectedEpisode.seasonNumber} E${selectedEpisode.episodeNumber}")
                         }
                     }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onRefreshStreams,
-                            modifier = Modifier.testTag("sheet_refresh_streams_button")
+                    if (subtitleLine.isNotBlank()) {
+                        AutoDirectionalText(
+                            text = subtitleLine,
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    if (subtitles.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = "تحديث الروابط",
-                                tint = PrimaryRed
+                                imageVector = Icons.Filled.Subtitles,
+                                contentDescription = null,
+                                tint = AccentBlue,
+                                modifier = Modifier.size(14.dp)
                             )
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "إغلاق",
-                                tint = TextSecondary
+                            Text(
+                                text = strings.formatExternalSubtitlesCount(subtitles.size),
+                                color = AccentBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
                 }
 
-                if (allStreams.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onRefreshStreams,
+                        modifier = Modifier.testTag("sheet_refresh_streams_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = strings.streamsReloadDesc,
+                            tint = PrimaryRed
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = strings.close,
+                            tint = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            if (allStreams.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(streamQualityFilterKeys) { qualityKey ->
+                        val selected = selectedQuality == qualityKey ||
+                            (qualityKey == STREAM_FILTER_ALL && (selectedQuality == "الكل" || selectedQuality == "All")) ||
+                            (qualityKey == STREAM_FILTER_OTHER && (selectedQuality == "أخرى" || selectedQuality == "Other"))
+                        val chipLabel = when (qualityKey) {
+                            STREAM_FILTER_ALL -> strings.all
+                            STREAM_FILTER_OTHER -> strings.streamsOtherQuality
+                            else -> qualityKey
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectQuality(qualityKey) },
+                            label = { Text(chipLabel, fontSize = 12.sp) },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PrimaryRed,
+                                selectedLabelColor = Color.White,
+                                containerColor = BackgroundTertiary,
+                                labelColor = TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                borderColor = GlassBorder,
+                                selectedBorderColor = PrimaryRed
+                            )
+                        )
+                    }
+                }
+                if (availableAddons.size > 1) {
+                    Spacer(Modifier.height(6.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(streamQualityFilters) { quality ->
-                            val selected = selectedQuality == quality
+                        item {
+                            val allAddonsSelected = selectedAddon == STREAM_FILTER_ALL ||
+                                selectedAddon == "الكل" ||
+                                selectedAddon == "All"
                             FilterChip(
-                                selected = selected,
-                                onClick = { onSelectQuality(quality) },
-                                label = { Text(quality, fontSize = 12.sp) },
+                                selected = allAddonsSelected,
+                                onClick = { onSelectAddon(STREAM_FILTER_ALL) },
+                                label = { Text(strings.allAddonsChipLabel, fontSize = 12.sp) },
                                 shape = RoundedCornerShape(50),
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryRed,
+                                    selectedContainerColor = AccentBlue,
                                     selectedLabelColor = Color.White,
                                     containerColor = BackgroundTertiary,
                                     labelColor = TextSecondary
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    borderColor = GlassBorder,
-                                    selectedBorderColor = PrimaryRed
+                                )
+                            )
+                        }
+                        items(availableAddons) { addonName ->
+                            FilterChip(
+                                selected = selectedAddon == addonName,
+                                onClick = { onSelectAddon(addonName) },
+                                label = { Text(addonName, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(50),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AccentBlue,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = BackgroundTertiary,
+                                    labelColor = TextSecondary
                                 )
                             )
                         }
                     }
-                    if (availableAddons.size > 1) {
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                FilterChip(
-                                    selected = selectedAddon == "الكل",
-                                    onClick = { onSelectAddon("الكل") },
-                                    label = { Text("كل الإضافات", fontSize = 12.sp) },
-                                    shape = RoundedCornerShape(50),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = AccentBlue,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = BackgroundTertiary,
-                                        labelColor = TextSecondary
-                                    )
-                                )
-                            }
-                            items(availableAddons) { addonName ->
-                                FilterChip(
-                                    selected = selectedAddon == addonName,
-                                    onClick = { onSelectAddon(addonName) },
-                                    label = { Text(addonName, fontSize = 12.sp) },
-                                    shape = RoundedCornerShape(50),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = AccentBlue,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = BackgroundTertiary,
-                                        labelColor = TextSecondary
-                                    )
-                                )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            when {
+                isLoadingStreams -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = BackgroundTertiary,
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = PrimaryRed,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = strings.streamsFetchingShort,
+                                color = TextSecondary,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+
+                enabledStreamAddonsCount == 0 && allStreams.isEmpty() -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = BackgroundTertiary,
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                text = strings.streamsEmptyNoAddonsTitle,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = strings.streamsMissingAddonsBody,
+                                color = TextSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAddonsManager()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("open_addons_from_sheet_button")
+                            ) {
+                                Icon(Icons.Filled.Extension, contentDescription = null, tint = Color.White)
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.openAddonsManager, color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-
-                when {
-                    isLoadingStreams -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = BackgroundTertiary,
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(20.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    color = PrimaryRed,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = "جاري البحث عن الروابط في إضافات Stremio...",
-                                    color = TextSecondary,
-                                    fontSize = 14.sp
-                                )
-                            }
-                        }
-                    }
-
-                    enabledStreamAddonsCount == 0 && allStreams.isEmpty() -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = BackgroundTertiary,
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "لا توجد إضافات بث مفعّلة",
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "أضف إضافة Stremio تدعم مورد stream من مدير الإضافات لجلب السيرفرات والجودات تلقائياً.",
-                                    color = TextSecondary,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Button(
+                streamError != null && allStreams.isEmpty() -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = BackgroundTertiary,
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(streamError, color = ErrorColor, fontSize = 13.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = onRefreshStreams) {
+                                    Text(strings.retry, color = PrimaryRed, fontWeight = FontWeight.Bold)
+                                }
+                                TextButton(
                                     onClick = {
                                         onDismiss()
                                         onOpenAddonsManager()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.testTag("open_addons_from_sheet_button")
+                                    }
                                 ) {
-                                    Icon(Icons.Filled.Extension, contentDescription = null, tint = Color.White)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("فتح مدير الإضافات", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(strings.manageAddonsLabel, color = TextPrimary)
                                 }
                             }
                         }
                     }
+                }
 
-                    streamError != null && allStreams.isEmpty() -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = BackgroundTertiary,
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(streamError, color = ErrorColor, fontSize = 13.sp)
-                                Spacer(Modifier.height(6.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(onClick = onRefreshStreams) {
-                                        Text("إعادة المحاولة", color = PrimaryRed, fontWeight = FontWeight.Bold)
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            onDismiss()
-                                            onOpenAddonsManager()
-                                        }
-                                    ) {
-                                        Text("إدارة الإضافات", color = TextPrimary)
-                                    }
+                filteredStreams.isEmpty() -> {
+                    Text(
+                        text = strings.streamsNoResultsAfterFilter,
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(filteredStreams, key = { it.id }) { stream ->
+                            StreamOptionCard(
+                                stream = stream,
+                                selected = selectedStream?.id == stream.id,
+                                onSelect = { onSelectStream(stream) },
+                                onPlay = {
+                                    onSelectStream(stream)
+                                    onDismiss()
+                                    onPlayStream(stream)
+                                },
+                                onOpenMagnetExternal = {
+                                    val magnet = stream.magnetUri ?: return@StreamOptionCard
+                                    openMagnetUriExternally(context, strings, magnet)
+                                },
+                                onCopyMagnet = {
+                                    val magnet = stream.magnetUri ?: return@StreamOptionCard
+                                    copyMagnetToClipboard(context, strings, magnet)
                                 }
-                            }
-                        }
-                    }
-
-                    filteredStreams.isEmpty() -> {
-                        Text(
-                            text = "لا توجد روابط مطابقة للتصفية الحالية.",
-                            color = TextSecondary,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                    }
-
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 420.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(filteredStreams, key = { it.id }) { stream ->
-                                StreamOptionCard(
-                                    stream = stream,
-                                    selected = selectedStream?.id == stream.id,
-                                    onSelect = { onSelectStream(stream) },
-                                    onPlay = {
-                                        onSelectStream(stream)
-                                        onDismiss()
-                                        onPlayStream(stream)
-                                    },
-                                    onOpenMagnetExternal = {
-                                        val magnet = stream.magnetUri ?: return@StreamOptionCard
-                                        openMagnetUriExternally(context, magnet)
-                                    },
-                                    onCopyMagnet = {
-                                        val magnet = stream.magnetUri ?: return@StreamOptionCard
-                                        copyMagnetToClipboard(context, magnet)
-                                    }
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -792,6 +817,7 @@ private fun StreamOptionCard(
     onOpenMagnetExternal: () -> Unit,
     onCopyMagnet: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -853,7 +879,7 @@ private fun StreamOptionCard(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = if (stream.isDirectPlayable) "بث مباشر" else "Torrent / Magnet",
+                        text = if (stream.isDirectPlayable) strings.streamsDirectChip else "Torrent / Magnet",
                         color = if (stream.isDirectPlayable) SuccessColor else AccentGold,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -903,7 +929,7 @@ private fun StreamOptionCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("تشغيل في المشغل", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(strings.streamsPlayInPlayer, color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 } else {
                     OutlinedButton(
@@ -913,7 +939,7 @@ private fun StreamOptionCard(
                     ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("نسخ Magnet", color = TextPrimary, fontSize = 12.sp)
+                        Text(strings.copyMagnetLabel, color = TextPrimary, fontSize = 12.sp)
                     }
                     Button(
                         onClick = onOpenMagnetExternal,
@@ -923,7 +949,7 @@ private fun StreamOptionCard(
                     ) {
                         Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("فتح خارجياً", color = Color.White, fontSize = 12.sp)
+                        Text(strings.openExternallyLabel, color = Color.White, fontSize = 12.sp)
                     }
                 }
             }
@@ -931,7 +957,7 @@ private fun StreamOptionCard(
     }
 }
 
-private fun openMagnetUriExternally(context: Context, magnetUri: String) {
+private fun openMagnetUriExternally(context: Context, strings: AppStrings, magnetUri: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnetUri)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
@@ -940,14 +966,14 @@ private fun openMagnetUriExternally(context: Context, magnetUri: String) {
     } catch (_: Exception) {
         Toast.makeText(
             context,
-            "لا يوجد تطبيق تورنت مثبت لفتح رابط Magnet، يمكنك إعداد خادم بث محلي في الإعدادات.",
+            strings.torrentAppMissingToast,
             Toast.LENGTH_LONG
         ).show()
     }
 }
 
-private fun copyMagnetToClipboard(context: Context, text: String) {
+private fun copyMagnetToClipboard(context: Context, strings: AppStrings, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText("Magnet URI", text))
-    Toast.makeText(context, "تم نسخ رابط Magnet", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, strings.magnetCopiedToast, Toast.LENGTH_SHORT).show()
 }

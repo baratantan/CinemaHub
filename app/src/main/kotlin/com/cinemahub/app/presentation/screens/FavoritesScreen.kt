@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.cinemahub.app.presentation.components.MovieCard
 import com.cinemahub.app.presentation.viewmodel.FavoritesViewModel
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
@@ -38,6 +39,7 @@ fun FavoritesScreen(
     viewModel: FavoritesViewModel = hiltViewModel(),
     onItemClick: (String, String) -> Unit = { _, _ -> }
 ) {
+    val strings = LocalAppStrings.current
     val favorites by viewModel.favorites.collectAsState()
     if (favorites.isEmpty()) {
         Box(
@@ -60,14 +62,14 @@ fun FavoritesScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "قائمتي فارغة",
+                    text = strings.favoritesEmptyTitle,
                     color = TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "اضغط على + في البانر أو أيقونة القلب لحفظ الأعمال هنا",
+                    text = strings.favoritesEmptySubtitle,
                     color = TextSecondary,
                     fontSize = 13.sp
                 )

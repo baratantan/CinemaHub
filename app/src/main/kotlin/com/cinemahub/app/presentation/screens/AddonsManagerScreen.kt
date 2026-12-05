@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -53,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
@@ -61,9 +61,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.cinemahub.app.data.network.stremio.StremioAddonRepository
 import com.cinemahub.app.domain.model.StremioAddonEntity
 import com.cinemahub.app.presentation.viewmodel.AddonsViewModel
+import com.cinemahub.app.ui.localization.LocalAppStrings
+import com.cinemahub.app.ui.localization.directionalBackIcon
 import com.cinemahub.app.ui.theme.AccentBlue
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
@@ -81,6 +85,7 @@ fun AddonsManagerScreen(
     viewModel: AddonsViewModel = hiltViewModel(),
     onBackClick: () -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
     val addons by viewModel.addons.collectAsState()
     val urlInput by viewModel.urlInput.collectAsState()
     val isInstalling by viewModel.isInstalling.collectAsState()
@@ -97,13 +102,13 @@ fun AddonsManagerScreen(
                 title = {
                     Column {
                         Text(
-                            text = "إدارة إضافات Stremio",
+                            text = strings.addonsTitle,
                             color = TextPrimary,
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "$enabledCount مفعّلة من أصل ${addons.size}",
+                            text = strings.formatAddonsHeaderSummary(addons.size, enabledCount),
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
@@ -115,8 +120,8 @@ fun AddonsManagerScreen(
                         modifier = Modifier.testTag("addons_back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.ArrowBack,
-                            contentDescription = "رجوع",
+                            imageVector = directionalBackIcon(),
+                            contentDescription = strings.back,
                             tint = TextPrimary
                         )
                     }
@@ -141,14 +146,14 @@ fun AddonsManagerScreen(
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            text = "تثبيت إضافة Stremio جديدة",
+                            text = strings.addonsInstallCardTitle,
                             color = TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "أدخل رابط manifest.json أو رابط stremio://. يتم جلب بيانات الإضافة وحفظها محلياً في Room.",
+                            text = strings.addonsInstallExample,
                             color = TextSecondary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp
@@ -160,8 +165,8 @@ fun AddonsManagerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("addon_manifest_input"),
-                            label = { Text("رابط manifest.json") },
-                            placeholder = { Text("https://example.com/manifest.json") },
+                            label = { Text(if (strings.isRtl) "رابط manifest.json" else "manifest.json URL") },
+                            placeholder = { Text(strings.addonsInstallHint) },
                             singleLine = true,
                             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -192,11 +197,11 @@ fun AddonsManagerScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("جاري التحقق والتثبيت...", color = Color.White)
+                                Text(strings.loading, color = Color.White)
                             } else {
                                 Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White)
                                 Spacer(Modifier.width(6.dp))
-                                Text("تثبيت الإضافة", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(strings.addonsInstallButton, color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -229,7 +234,7 @@ fun AddonsManagerScreen(
                         }
 
                         Spacer(Modifier.height(14.dp))
-                        Text("إضافات رسمية سريعة:", color = TextSecondary, fontSize = 12.sp)
+                        Text(strings.addonsQuickSuggestions, color = TextSecondary, fontSize = 12.sp)
                         Spacer(Modifier.height(6.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -239,7 +244,7 @@ fun AddonsManagerScreen(
                                 onClick = {
                                     viewModel.installAddon("${StremioAddonRepository.DEFAULT_CINEMETA_BASE}/manifest.json")
                                 },
-                                label = { Text("Cinemeta (بيانات)") },
+                                label = { Text(if (strings.isRtl) "Cinemeta (بيانات)" else "Cinemeta (Metadata)") },
                                 colors = AssistChipDefaults.assistChipColors(
                                     containerColor = BackgroundTertiary,
                                     labelColor = TextPrimary
@@ -249,7 +254,7 @@ fun AddonsManagerScreen(
                                 onClick = {
                                     viewModel.installAddon(StremioAddonRepository.DEFAULT_OPENSUBTITLES_MANIFEST)
                                 },
-                                label = { Text("OpenSubtitles v3 (ترجمة)") },
+                                label = { Text(if (strings.isRtl) "OpenSubtitles v3 (ترجمة)" else "OpenSubtitles v3 (Subtitles)") },
                                 colors = AssistChipDefaults.assistChipColors(
                                     containerColor = BackgroundTertiary,
                                     labelColor = TextPrimary
@@ -262,7 +267,7 @@ fun AddonsManagerScreen(
 
             item {
                 Text(
-                    text = "الإضافات المثبتة (${addons.size})",
+                    text = "${strings.addonsInstalledTitle} (${addons.size})",
                     color = TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -289,14 +294,14 @@ fun AddonsManagerScreen(
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "لا توجد إضافات مثبتة",
+                                text = strings.addonsEmpty,
                                 color = TextPrimary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 16.sp
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "أضف رابط manifest.json لإضافة بث أو ترجمة للبدء.",
+                                text = strings.addonsInstallExample,
                                 color = TextSecondary,
                                 fontSize = 13.sp
                             )
@@ -329,6 +334,7 @@ private fun AddonItemCard(
     onRefresh: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,8 +356,14 @@ private fun AddonItemCard(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!addon.logoUrl.isNullOrBlank()) {
+                        val context = LocalContext.current
                         AsyncImage(
-                            model = addon.logoUrl,
+                            model = ImageRequest.Builder(context)
+                                .data(addon.logoUrl)
+                                .size(128, 128)
+                                .precision(Precision.INEXACT)
+                                .crossfade(true)
+                                .build(),
                             contentDescription = addon.name,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
@@ -486,7 +498,7 @@ private fun AddonItemCard(
                     } else {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
-                            contentDescription = "تحديث الإضافة",
+                            contentDescription = strings.addonsRefreshDesc,
                             tint = TextSecondary
                         )
                     }
@@ -499,7 +511,7 @@ private fun AddonItemCard(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Delete,
-                        contentDescription = "حذف الإضافة",
+                        contentDescription = strings.addonsDeleteDesc,
                         tint = ErrorColor
                     )
                 }

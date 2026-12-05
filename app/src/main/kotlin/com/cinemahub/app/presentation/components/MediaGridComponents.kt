@@ -32,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -49,7 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -61,17 +60,21 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.presentation.viewmodel.HomeSortOption
 import com.cinemahub.app.presentation.viewmodel.HomeTypeFilter
+import com.cinemahub.app.ui.localization.LocalAppStrings
+import com.cinemahub.app.ui.localization.directionalBackIcon
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
@@ -102,9 +105,17 @@ fun MediaGridScreenContent(
     onMovieClick: (Movie) -> Unit,
     onFavoriteClick: (Movie) -> Unit,
     onLoadMore: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onDisposeCancel: () -> Unit = {}
 ) {
     val gridState = rememberLazyGridState()
+    val strings = LocalAppStrings.current
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onDisposeCancel()
+        }
+    }
 
     LaunchedEffect(gridState, items.size, hasMore, isLoadingMore) {
         snapshotFlow {
@@ -120,163 +131,162 @@ fun MediaGridScreenContent(
             }
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(BackgroundPrimary)
-        ) {
-            if (isLoading && items.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(color = PrimaryRed)
-                        Text(
-                            text = "جار تحميل $title...",
-                            color = TextSecondary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier.fillMaxSize()
-            ) {
-            // Cinematic Header with RTL Glass Back Button
-            Row(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundPrimary)
+    ) {
+        if (isLoading && items.isEmpty()) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.5f),
-                    shape = CircleShape,
-                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    IconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("grid_screen_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.ArrowForward,
-                            contentDescription = "رجوع",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
+                    CircularProgressIndicator(color = PrimaryRed)
                     Text(
-                        text = title,
-                        color = TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val metaLine = if (items.isNotEmpty()) {
-                        "$subtitle • ${items.size} عمل"
-                    } else {
-                        subtitle
-                    }
-                    Text(
-                        text = metaLine,
+                        text = strings.formatLoadingTitle(title),
                         color = TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
+        // Cinematic Header with Directional Glass Back Button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.5f),
+                shape = CircleShape,
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
+            ) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("grid_screen_back_button")
+                ) {
+                    Icon(
+                        imageVector = directionalBackIcon(),
+                        contentDescription = strings.back,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            // Quick Sort Bar (+ optional Type Filter in CategoryScreen)
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(HomeSortOption.values().toList(), key = { "sort_${it.name}" }) { sortOption ->
-                    val selected = selectedSort == sortOption
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val metaLine = if (items.isNotEmpty()) {
+                    strings.formatGridSubtitleCount(subtitle, items.size)
+                } else {
+                    subtitle
+                }
+                Text(
+                    text = metaLine,
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Quick Sort Bar (+ optional Type Filter in CategoryScreen)
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(HomeSortOption.values().toList(), key = { "sort_${it.name}" }) { sortOption ->
+                val selected = selectedSort == sortOption
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectSort(sortOption) },
+                    label = {
+                        Text(
+                            text = strings.sortOptionLabel(sortOption),
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = PrimaryRed,
+                        selectedLabelColor = Color.White,
+                        containerColor = BackgroundSecondary,
+                        labelColor = TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        borderColor = GlassBorder,
+                        selectedBorderColor = PrimaryRed
+                    ),
+                    modifier = Modifier.testTag("grid_sort_${sortOption.name}")
+                )
+            }
+
+            if (showTypeFilter) {
+                item(key = "type_divider") {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(GlassBorder)
+                    )
+                }
+                items(HomeTypeFilter.values().toList(), key = { "type_${it.name}" }) { typeOption ->
+                    val selected = selectedTypeFilter == typeOption
                     FilterChip(
                         selected = selected,
-                        onClick = { onSelectSort(sortOption) },
+                        onClick = { onSelectTypeFilter(typeOption) },
                         label = {
                             Text(
-                                text = sortOption.label,
+                                text = strings.typeFilterLabel(typeOption),
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         },
                         shape = RoundedCornerShape(50),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryRed,
-                            selectedLabelColor = Color.White,
+                            selectedContainerColor = AccentGold.copy(alpha = 0.22f),
+                            selectedLabelColor = AccentGold,
                             containerColor = BackgroundSecondary,
                             labelColor = TextSecondary
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             borderColor = GlassBorder,
-                            selectedBorderColor = PrimaryRed
+                            selectedBorderColor = AccentGold.copy(alpha = 0.7f)
                         ),
-                        modifier = Modifier.testTag("grid_sort_${sortOption.name}")
+                        modifier = Modifier.testTag("grid_type_${typeOption.name}")
                     )
                 }
-
-                if (showTypeFilter) {
-                    item(key = "type_divider") {
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(20.dp)
-                                .background(GlassBorder)
-                        )
-                    }
-                    items(HomeTypeFilter.values().toList(), key = { "type_${it.name}" }) { typeOption ->
-                        val selected = selectedTypeFilter == typeOption
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectTypeFilter(typeOption) },
-                            label = {
-                                Text(
-                                    text = typeOption.label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AccentGold.copy(alpha = 0.22f),
-                                selectedLabelColor = AccentGold,
-                                containerColor = BackgroundSecondary,
-                                labelColor = TextSecondary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                borderColor = GlassBorder,
-                                selectedBorderColor = AccentGold.copy(alpha = 0.7f)
-                            ),
-                            modifier = Modifier.testTag("grid_type_${typeOption.name}")
-                        )
-                    }
-                }
             }
+        }
 
             when {
                 isLoading && items.isEmpty() -> Unit
@@ -305,7 +315,7 @@ fun MediaGridScreenContent(
                                     modifier = Modifier.size(40.dp)
                                 )
                                 Text(
-                                    text = "تعذر تحميل الأعمال",
+                                    text = strings.gridLoadErrorHeading,
                                     color = TextPrimary,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold
@@ -322,7 +332,7 @@ fun MediaGridScreenContent(
                                 ) {
                                     Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("إعادة المحاولة", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(strings.retry, color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -351,7 +361,10 @@ fun MediaGridScreenContent(
                         }
 
                         if (isLoadingMore) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(
+                                key = "grid_loading_more",
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -366,7 +379,7 @@ fun MediaGridScreenContent(
                                     )
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = "جار تحميل المزيد...",
+                                        text = strings.loadingMoreText,
                                         color = TextSecondary,
                                         fontSize = 12.sp
                                     )
@@ -374,12 +387,14 @@ fun MediaGridScreenContent(
                             }
                         }
 
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item(
+                            key = "grid_bottom_spacer",
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
                             Spacer(Modifier.navigationBarsPadding().height(8.dp))
                         }
                     }
                 }
-            }
             }
         }
     }
@@ -421,13 +436,23 @@ private fun GridPosterCard(
             border = BorderStroke(0.75.dp, GlassBorder)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                val context = LocalContext.current
+                val resolvedPosterUrl = ImageUrlUtils.upgradePosterCardUrl(
+                    movie.posterUrl.ifBlank { movie.backdropUrl }
+                )
                 AsyncImage(
-                    model = movie.posterUrl.ifBlank { movie.backdropUrl },
+                    model = ImageRequest.Builder(context)
+                        .data(resolvedPosterUrl)
+                        .size(320, 480)
+                        .precision(Precision.INEXACT)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = movie.title,
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(posterShape),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter
                 )
                 Box(
                     modifier = Modifier
@@ -443,7 +468,7 @@ private fun GridPosterCard(
                         )
                 )
 
-                if (movie.rating > 0.0) {
+                if (movie.rating >= 1.0 && movie.rating < 9.95) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -473,6 +498,7 @@ private fun GridPosterCard(
                     }
                 }
 
+                val strings = LocalAppStrings.current
                 IconButton(
                     onClick = onFavoriteClick,
                     modifier = Modifier
@@ -483,7 +509,7 @@ private fun GridPosterCard(
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "أضف للمفضلة",
+                        contentDescription = if (isFavorite) strings.removeFromFavorites else strings.addToFavorites,
                         tint = if (isFavorite) PrimaryRed else Color.White,
                         modifier = Modifier.size(16.dp)
                     )

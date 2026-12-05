@@ -9,14 +9,17 @@ import com.cinemahub.app.data.network.stremio.SeasonInfo
 import com.cinemahub.app.data.network.stremio.StremioAddonRepository
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.data.repository.MovieRepositoryImpl
+import com.cinemahub.app.ui.localization.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -58,8 +61,27 @@ class PlayerViewModel @Inject constructor(
     private val _selectedSeason = MutableStateFlow<Int?>(null)
     val selectedSeason: StateFlow<Int?> = _selectedSeason.asStateFlow()
 
-    private val _episodes = MutableStateFlow<List<EpisodeInfo>>(emptyList())
-    val episodes: StateFlow<List<EpisodeInfo>> = _episodes.asStateFlow()
+    private val _allEpisodes = MutableStateFlow<List<EpisodeInfo>>(emptyList())
+    val allEpisodes: StateFlow<List<EpisodeInfo>> = _allEpisodes.asStateFlow()
+
+    val filteredEpisodes: StateFlow<List<EpisodeInfo>> = combine(
+        _allEpisodes,
+        _selectedSeason
+    ) { all, season ->
+        val items = if (season == null) {
+            all.sortedWith(compareBy(EpisodeInfo::seasonNumber, EpisodeInfo::episodeNumber))
+        } else {
+            all.filter { it.seasonNumber == season }
+                .sortedBy { it.episodeNumber }
+        }
+        items
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _seriesPosterUrl = MutableStateFlow("")
+    val seriesPosterUrl: StateFlow<String> = _seriesPosterUrl.asStateFlow()
+
+    private val _seriesBackdropUrl = MutableStateFlow("")
+    val seriesBackdropUrl: StateFlow<String> = _seriesBackdropUrl.asStateFlow()
 
     private val _isLoadingEpisodes = MutableStateFlow(false)
     val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes.asStateFlow()
@@ -79,7 +101,9 @@ class PlayerViewModel @Inject constructor(
                 it.addonName.contains(trimmed, ignoreCase = true) ||
                 it.genres.any { g -> g.contains(trimmed, ignoreCase = true) }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _isLoadingChannels = MutableStateFlow(false)
     val isLoadingChannels: StateFlow<Boolean> = _isLoadingChannels.asStateFlow()
@@ -122,6 +146,9 @@ class PlayerViewModel @Inject constructor(
         baseSeriesTitle = fallbackTitle.replace(EPISODE_SUFFIX_REGEX, "").trim().ifBlank { fallbackTitle }
         baseSeriesPoster = fallbackPoster
         baseSeriesBackdrop = fallbackBackdrop
+        _seriesPosterUrl.value = fallbackPoster
+        _seriesBackdropUrl.value = fallbackBackdrop
+        _allEpisodes.value = emptyList()
 
         episodesJob?.cancel()
         episodesJob = viewModelScope.launch {
@@ -133,8 +160,14 @@ class PlayerViewModel @Inject constructor(
                 }
                 details.movie?.let { m ->
                     if (m.title.isNotBlank()) baseSeriesTitle = m.title
-                    if (m.posterUrl.isNotBlank()) baseSeriesPoster = m.posterUrl
-                    if (m.backdropUrl.isNotBlank()) baseSeriesBackdrop = m.backdropUrl
+                    if (m.posterUrl.isNotBlank()) {
+                        baseSeriesPoster = m.posterUrl
+                        _seriesPosterUrl.value = m.posterUrl
+                    }
+                    if (m.backdropUrl.isNotBlank()) {
+                        baseSeriesBackdrop = m.backdropUrl
+                        _seriesBackdropUrl.value = m.backdropUrl
+                    }
                 }
                 _seasons.value = details.seasons
                 val targetSeason = initialSeason?.takeIf { s ->
@@ -142,13 +175,17 @@ class PlayerViewModel @Inject constructor(
                 } ?: details.seasons.firstOrNull()?.seasonNumber
 
                 _selectedSeason.value = targetSeason
-                if (targetSeason != null) {
-                    val firstSeasonNum = details.seasons.firstOrNull()?.seasonNumber
-                    _episodes.value = if (targetSeason == firstSeasonNum && details.initialEpisodes.isNotEmpty()) {
-                        details.initialEpisodes
-                    } else {
-                        movieRepository.getSeasonEpisodes(movieId, targetSeason)
-                    }
+
+                val seeded = (details.allEpisodes + details.initialEpisodes)
+                    .distinctBy { "${it.seasonNumber}_${it.episodeNumber}" }
+                    .sortedWith(compareBy(EpisodeInfo::seasonNumber, EpisodeInfo::episodeNumber))
+                if (seeded.isNotEmpty()) {
+                    _allEpisodes.value = seeded
+                }
+
+                if (targetSeason != null && _allEpisodes.value.none { it.seasonNumber == targetSeason }) {
+                    val fetched = movieRepository.getSeasonEpisodes(movieId, targetSeason)
+                    mergeEpisodes(fetched)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -163,19 +200,31 @@ class PlayerViewModel @Inject constructor(
     fun selectSeason(seasonNumber: Int) {
         if (_selectedSeason.value == seasonNumber || loadedMediaId.isBlank()) return
         _selectedSeason.value = seasonNumber
+        if (_allEpisodes.value.any { it.seasonNumber == seasonNumber }) {
+            _isLoadingEpisodes.value = false
+            return
+        }
         episodesJob?.cancel()
         episodesJob = viewModelScope.launch {
             _isLoadingEpisodes.value = true
             try {
-                _episodes.value = movieRepository.getSeasonEpisodes(loadedMediaId, seasonNumber)
+                val fetched = movieRepository.getSeasonEpisodes(loadedMediaId, seasonNumber)
+                mergeEpisodes(fetched)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _episodes.value = emptyList()
+                // Preserve already cached episodes across other seasons
             } finally {
                 _isLoadingEpisodes.value = false
             }
         }
+    }
+
+    private fun mergeEpisodes(newEpisodes: List<EpisodeInfo>) {
+        if (newEpisodes.isEmpty()) return
+        _allEpisodes.value = (_allEpisodes.value + newEpisodes)
+            .distinctBy { "${it.seasonNumber}_${it.episodeNumber}" }
+            .sortedWith(compareBy(EpisodeInfo::seasonNumber, EpisodeInfo::episodeNumber))
     }
 
     fun switchToEpisode(
@@ -184,8 +233,9 @@ class PlayerViewModel @Inject constructor(
     ) {
         val imdb = resolvedImdbId?.takeIf(String::isNotBlank)
             ?: loadedMediaId.takeIf { it.startsWith("tt") }
+        val strings = AppStrings.current()
         if (imdb.isNullOrBlank()) {
-            _switchError.value = "لا يتوفر معرّف IMDb ID لجلب روابط هذه الحلقة."
+            _switchError.value = strings.playerNoEpisodeImdbError
             return
         }
 
@@ -204,14 +254,14 @@ class PlayerViewModel @Inject constructor(
                 val primary = playableStreams.firstOrNull()
                 if (primary?.url != null) {
                     val subs = (primary.subtitles + res.subtitles).distinctBy { it.url }
-                    val cleanTitle = baseSeriesTitle.ifBlank { "مشغل CineStream" }
+                    val cleanTitle = baseSeriesTitle.ifBlank { strings.playerFallbackTitle }
                     val formattedCode = "S${episode.seasonNumber.toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}"
                     onSwitched(
                         EpisodeSwitchResult(
                             streamUrl = primary.url,
                             title = "$cleanTitle • $formattedCode",
                             posterUrl = baseSeriesPoster,
-                            backdropUrl = episode.stillUrl.ifBlank { baseSeriesBackdrop },
+                            backdropUrl = episode.stillUrl.ifBlank { baseSeriesBackdrop }.ifBlank { baseSeriesPoster },
                             episodeLabel = "S${episode.seasonNumber} E${episode.episodeNumber}",
                             seasonNumber = episode.seasonNumber,
                             episodeNumber = episode.episodeNumber,
@@ -221,12 +271,12 @@ class PlayerViewModel @Inject constructor(
                         )
                     )
                 } else {
-                    _switchError.value = "لم يتم العثور على رابط تشغيل مباشر للحلقة ${episode.episodeNumber}."
+                    _switchError.value = strings.playerNoEpisodeStreamError
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _switchError.value = e.message ?: "تعذر جلب روابط الحلقة."
+                _switchError.value = e.message ?: strings.playerEpisodeFetchError
             } finally {
                 _isSwitchingSource.value = false
             }
@@ -288,12 +338,12 @@ class PlayerViewModel @Inject constructor(
                         )
                     )
                 } else {
-                    _switchError.value = "لم يتم العثور على بث مباشر متاح لقناة ${channel.name}."
+                    _switchError.value = "${AppStrings.current().playerNoChannelStreamError} (${channel.name})"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _switchError.value = e.message ?: "تعذر تبديل القناة."
+                _switchError.value = e.message ?: AppStrings.current().playerSwitchChannelError
             } finally {
                 _isSwitchingSource.value = false
             }
@@ -302,6 +352,15 @@ class PlayerViewModel @Inject constructor(
 
     fun clearSwitchError() {
         _switchError.value = null
+    }
+
+    fun cancelOngoingLoads() {
+        episodesJob?.cancel()
+        channelsJob?.cancel()
+        switchJob?.cancel()
+        _isLoadingEpisodes.value = false
+        _isLoadingChannels.value = false
+        _isSwitchingSource.value = false
     }
 
     private companion object {

@@ -6,7 +6,10 @@ import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.StremioAddonRepository
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.data.repository.MovieRepositoryImpl
+import com.cinemahub.app.presentation.components.STREAM_FILTER_ALL
+import com.cinemahub.app.presentation.components.STREAM_FILTER_OTHER
 import com.cinemahub.app.presentation.screens.player.StreamsLaunchPayload
+import com.cinemahub.app.ui.localization.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -32,10 +35,10 @@ class StreamsViewModel @Inject constructor(
     private val _subtitles = MutableStateFlow<List<StremioSubtitle>>(emptyList())
     val subtitles: StateFlow<List<StremioSubtitle>> = _subtitles.asStateFlow()
 
-    private val _selectedQuality = MutableStateFlow("الكل")
+    private val _selectedQuality = MutableStateFlow(STREAM_FILTER_ALL)
     val selectedQuality: StateFlow<String> = _selectedQuality.asStateFlow()
 
-    private val _selectedAddon = MutableStateFlow("الكل")
+    private val _selectedAddon = MutableStateFlow(STREAM_FILTER_ALL)
     val selectedAddon: StateFlow<String> = _selectedAddon.asStateFlow()
 
     val filteredStreams: StateFlow<List<AddonStream>> = combine(
@@ -45,11 +48,11 @@ class StreamsViewModel @Inject constructor(
     ) { streams, qualityFilter, addonFilter ->
         streams.filter { stream ->
             val qualityOk = when (qualityFilter) {
-                "الكل" -> true
-                "أخرى" -> stream.quality !in setOf("4K", "1080p", "720p")
+                STREAM_FILTER_ALL, "الكل", "All" -> true
+                STREAM_FILTER_OTHER, "أخرى", "Other" -> stream.quality !in setOf("4K", "1080p", "720p")
                 else -> stream.quality == qualityFilter
             }
-            val addonOk = addonFilter == "الكل" || stream.addonName == addonFilter
+            val addonOk = addonFilter in setOf(STREAM_FILTER_ALL, "الكل", "All") || stream.addonName == addonFilter
             qualityOk && addonOk
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -85,22 +88,23 @@ class StreamsViewModel @Inject constructor(
             _errorMessage.value = null
             _allStreams.value = emptyList()
             _subtitles.value = emptyList()
-            _selectedQuality.value = "الكل"
-            _selectedAddon.value = "الكل"
+            _selectedQuality.value = STREAM_FILTER_ALL
+            _selectedAddon.value = STREAM_FILTER_ALL
 
             try {
+                val strings = AppStrings.current()
                 if (payload.liveChannel != null) {
                     val result = addonRepository.getLiveChannelStreams(payload.liveChannel)
-                    _allStreams.value = result.streams
+                    _allStreams.value = result.streams.distinctBy { it.id }
                     _subtitles.value = result.subtitles
                     if (result.streams.isEmpty()) {
                         _errorMessage.value = when {
                             result.queriedStreamAddons == 0 ->
-                                "لا توجد إضافات بث مباشر مفعّلة لهذه القناة."
+                                strings.liveTvNoAddonsTitle
                             result.errors.isNotEmpty() ->
-                                "تعذر جلب روابط القناة: ${result.errors.joinToString(" | ")}"
+                                result.errors.joinToString(" | ")
                             else ->
-                                "لم تُرجع الإضافات أي روابط بث صالحة لهذه القناة."
+                                strings.playerNoChannelStreamError
                         }
                     }
                 } else {
@@ -112,7 +116,7 @@ class StreamsViewModel @Inject constructor(
                     _resolvedImdbId.value = imdb
 
                     if (imdb.isNullOrBlank()) {
-                        _errorMessage.value = "لم يتم العثور على معرّف IMDb ID لهذا العمل في TMDB."
+                        _errorMessage.value = strings.detailsNoImdbId
                     } else {
                         val result = addonRepository.getStreams(
                             imdbId = imdb,
@@ -120,16 +124,16 @@ class StreamsViewModel @Inject constructor(
                             season = payload.seasonNumber,
                             episode = payload.episodeNumber
                         )
-                        _allStreams.value = result.streams
+                        _allStreams.value = result.streams.distinctBy { it.id }
                         _subtitles.value = result.subtitles
                         if (result.streams.isEmpty()) {
                             _errorMessage.value = when {
                                 result.queriedStreamAddons == 0 ->
-                                    "لا توجد إضافات بث (Stream Addons) مفعّلة. أضف إضافة من مدير الإضافات."
+                                    strings.streamsEmptyNoAddonsTitle
                                 result.errors.isNotEmpty() ->
-                                    "تعذر جلب الروابط: ${result.errors.joinToString(" | ")}"
+                                    result.errors.joinToString(" | ")
                                 else ->
-                                    "لم تُرجع الإضافات المفعّلة أي روابط بث لهذا العمل."
+                                    strings.streamsEmptyDefaultTitle
                             }
                         }
                     }
@@ -137,7 +141,7 @@ class StreamsViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "تعذر جلب روابط البث."
+                _errorMessage.value = e.message ?: AppStrings.current().detailsDefaultError
             } finally {
                 _isLoading.value = false
             }
@@ -154,5 +158,10 @@ class StreamsViewModel @Inject constructor(
 
     fun setAddonFilter(addon: String) {
         _selectedAddon.value = addon
+    }
+
+    fun cancelOngoingLoads() {
+        fetchJob?.cancel()
+        _isLoading.value = false
     }
 }

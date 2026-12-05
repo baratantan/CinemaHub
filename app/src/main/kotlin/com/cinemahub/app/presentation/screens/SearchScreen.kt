@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -43,6 +44,7 @@ import com.cinemahub.app.presentation.components.MovieFilterPanel
 import com.cinemahub.app.presentation.components.MovieSortOrder
 import com.cinemahub.app.presentation.components.filterAndSortMovies
 import com.cinemahub.app.presentation.viewmodel.SearchViewModel
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.BackgroundTertiary
@@ -57,6 +59,7 @@ fun SearchScreen(
     onMovieClick: (Movie) -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
+    val strings = LocalAppStrings.current
     val query by viewModel.searchQuery.collectAsState()
     val results by viewModel.searchResults.collectAsState()
     val loading by viewModel.isLoading.collectAsState()
@@ -67,6 +70,12 @@ fun SearchScreen(
     var order by remember { mutableStateOf(MovieSortOrder.NEWEST) }
     val visible = remember(results, genre, year, minimum, order) {
         filterAndSortMovies(results, genre, year, minimum, order)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.cancelOngoingLoads()
+        }
     }
 
     Box(
@@ -87,7 +96,7 @@ fun SearchScreen(
                 ) {
                     CircularProgressIndicator(color = PrimaryRed)
                     Text(
-                        text = "جار البحث...",
+                        text = strings.loading,
                         color = TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -102,7 +111,7 @@ fun SearchScreen(
                 .statusBarsPadding()
         ) {
         Text(
-            text = "البحث",
+            text = strings.searchTitle,
             color = TextPrimary,
             fontSize = 24.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -114,8 +123,8 @@ fun SearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            placeholder = { Text("ابحث عن أفلام ومسلسلات...", color = TextSecondary) },
-            leadingIcon = { Icon(Icons.Filled.Search, "بحث", tint = TextSecondary) },
+            placeholder = { Text(strings.searchPlaceholder, color = TextSecondary) },
+            leadingIcon = { Icon(Icons.Filled.Search, strings.searchAction, tint = TextSecondary) },
             shape = RoundedCornerShape(16.dp),
             colors = TextFieldDefaults.colors(
                 unfocusedContainerColor = BackgroundTertiary,
@@ -134,7 +143,7 @@ fun SearchScreen(
                 Surface(color = BackgroundSecondary, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.padding(16.dp)) {
                         Text(error.orEmpty(), color = ErrorColor)
-                        TextButton(onClick = viewModel::retrySearch) { Text("إعادة المحاولة", color = PrimaryRed) }
+                        TextButton(onClick = viewModel::retrySearch) { Text(strings.retry, color = PrimaryRed) }
                     }
                 }
             }
@@ -145,7 +154,7 @@ fun SearchScreen(
                     .padding(bottom = 110.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("لا توجد نتائج مطابقة.", color = TextSecondary)
+                Text(strings.noResults, color = TextSecondary)
             }
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 140.dp),

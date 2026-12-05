@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.BackgroundTertiary
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
@@ -26,6 +27,7 @@ fun SearchBar(
     modifier: Modifier = Modifier,
     onSearchClick: (() -> Unit)? = null
 ) {
+    val strings = LocalAppStrings.current
     OutlinedTextField(
         value = searchQuery,
         onValueChange = onSearchQueryChanged,
@@ -39,10 +41,10 @@ fun SearchBar(
             ),
         readOnly = onSearchClick != null,
         placeholder = {
-            Text("ابحث عن أفلام ومسلسلات...", color = TextSecondary)
+            Text(strings.searchPlaceholder, color = TextSecondary)
         },
         leadingIcon = {
-            Icon(Icons.Filled.Search, contentDescription = "بحث", tint = TextSecondary)
+            Icon(Icons.Filled.Search, contentDescription = strings.searchAction, tint = TextSecondary)
         },
         colors = TextFieldDefaults.colors(
             unfocusedContainerColor = BackgroundTertiary,

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinemahub.app.data.repository.MovieRepositoryImpl
 import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.ui.localization.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -102,13 +103,13 @@ class ExploreGridViewModel @Inject constructor(
                 _hasMore.value = res.hasMore
                 currentPage = 1
                 if (res.items.isEmpty()) {
-                    _errorMessage.value = "لم يتم العثور على أعمال مطابقة حالياً."
+                    _errorMessage.value = AppStrings.current().gridEmptyDefault
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 if (_items.value.isEmpty()) {
-                    _errorMessage.value = e.message ?: "تعذر تحميل القائمة."
+                    _errorMessage.value = e.message ?: AppStrings.current().gridLoadFailed
                 }
             } finally {
                 _isLoading.value = false
@@ -157,5 +158,11 @@ class ExploreGridViewModel @Inject constructor(
                 movieRepository.addToFavorites(movie)
             }
         }
+    }
+
+    fun cancelOngoingLoads() {
+        loadJob?.cancel()
+        _isLoading.value = false
+        _isLoadingMore.value = false
     }
 }

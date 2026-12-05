@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinemahub.app.data.repository.MovieRepositoryImpl
 import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.ui.localization.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -44,8 +45,13 @@ class SearchViewModel @Inject constructor(private val movieRepository: MovieRepo
             _isLoading.value = true
             try { movieRepository.searchMovies(query.trim()).collect { _searchResults.value = it } }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (e: Exception) { _searchResults.value = emptyList(); _errorMessage.value = e.message ?: "تعذر البحث باستخدام إضافات Stremio." }
+            catch (e: Exception) { _searchResults.value = emptyList(); _errorMessage.value = e.message ?: AppStrings.current().searchDefaultError }
             finally { _isLoading.value = false }
         }
+    }
+
+    fun cancelOngoingLoads() {
+        searchJob?.cancel()
+        _isLoading.value = false
     }
 }

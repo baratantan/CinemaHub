@@ -44,7 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,12 +57,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -80,6 +78,7 @@ import com.cinemahub.app.presentation.viewmodel.HomeSortOption
 import com.cinemahub.app.presentation.viewmodel.HomeTypeFilter
 import com.cinemahub.app.presentation.viewmodel.HomeViewModel
 import com.cinemahub.app.presentation.viewmodel.WatchHistoryViewModel
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
@@ -91,18 +90,18 @@ import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 
 private val homeCategories = listOf(
-    "الكل",
-    "قنوات",
-    "أفلام",
-    "مسلسلات",
-    "أنمي",
-    "أكشن",
-    "دراما",
-    "كوميديا",
-    "إثارة",
-    "رعب",
-    "خيال علمي",
-    "مغامرة"
+    "all",
+    "channels",
+    "movies",
+    "series",
+    "anime",
+    "action",
+    "drama",
+    "comedy",
+    "thriller",
+    "horror",
+    "scifi",
+    "adventure"
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -150,8 +149,15 @@ fun HomeScreen(
     val resolvingChannelId by viewModel.resolvingChannelId.collectAsState()
     val liveErrorMessage by viewModel.liveErrorMessage.collectAsState()
 
+    val strings = LocalAppStrings.current
     val listState = rememberLazyListState()
     var showFilterSheet by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.cancelOngoingLoads()
+        }
+    }
 
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > 0) {
@@ -174,126 +180,124 @@ fun HomeScreen(
             containerColor = BackgroundSecondary,
             contentColor = TextPrimary
         ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = strings.filterSheetTitle,
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.height(16.dp))
+
+                Text(
+                    text = strings.filterContentTypeTitle,
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "تصفية وفرز المحتوى",
-                        color = TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Spacer(Modifier.height(16.dp))
-
-                    Text(
-                        text = "النوع",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HomeTypeFilter.values().forEach { typeOption ->
-                            val selected = draftType == typeOption
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftType = typeOption },
-                                label = {
-                                    Text(
-                                        text = typeOption.label,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                shape = RoundedCornerShape(50),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryRed,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = BackgroundTertiary,
-                                    labelColor = TextSecondary
+                    HomeTypeFilter.values().forEach { typeOption ->
+                        val selected = draftType == typeOption
+                        FilterChip(
+                            selected = selected,
+                            onClick = { draftType = typeOption },
+                            label = {
+                                Text(
+                                    text = strings.typeFilterLabel(typeOption),
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    Text(
-                        text = "ترتيب حسب",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HomeSortOption.values().forEach { sortOption ->
-                            val selected = draftSort == sortOption
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftSort = sortOption },
-                                label = {
-                                    Text(
-                                        text = sortOption.label,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                shape = RoundedCornerShape(50),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryRed,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = BackgroundTertiary,
-                                    labelColor = TextSecondary
-                                )
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(22.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.resetFilters()
-                                showFilterSheet = false
                             },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
                             shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, GlassBorder)
-                        ) {
-                            Text("إعادة ضبط", color = TextPrimary, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = {
-                                viewModel.applyFilter(draftType, draftSort)
-                                showFilterSheet = false
-                            },
-                            modifier = Modifier
-                                .weight(1.4f)
-                                .height(48.dp)
-                                .testTag("apply_filter_sheet_button"),
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
-                        ) {
-                            Text("تطبيق الفلتر", color = Color.White, fontWeight = FontWeight.ExtraBold)
-                        }
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PrimaryRed,
+                                selectedLabelColor = Color.White,
+                                containerColor = BackgroundTertiary,
+                                labelColor = TextSecondary
+                            )
+                        )
                     }
-
-                    Spacer(Modifier.height(16.dp))
                 }
+
+                Spacer(Modifier.height(18.dp))
+
+                Text(
+                    text = strings.filterSortByTitle,
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeSortOption.values().forEach { sortOption ->
+                        val selected = draftSort == sortOption
+                        FilterChip(
+                            selected = selected,
+                            onClick = { draftSort = sortOption },
+                            label = {
+                                Text(
+                                    text = strings.sortOptionLabel(sortOption),
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PrimaryRed,
+                                selectedLabelColor = Color.White,
+                                containerColor = BackgroundTertiary,
+                                labelColor = TextSecondary
+                            )
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.resetFilters()
+                            showFilterSheet = false
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, GlassBorder)
+                    ) {
+                        Text(strings.resetFilterButton, color = TextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            viewModel.applyFilter(draftType, draftSort)
+                            showFilterSheet = false
+                        },
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(48.dp)
+                            .testTag("apply_filter_sheet_button"),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
+                    ) {
+                        Text(strings.applyFilterButton, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -319,7 +323,7 @@ fun HomeScreen(
                         modifier = Modifier.size(34.dp)
                     )
                     Text(
-                        text = "جار تحميل الكتالوج السينمائي...",
+                        text = strings.loading,
                         color = TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -336,12 +340,12 @@ fun HomeScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 116.dp),
+                contentPadding = PaddingValues(bottom = 100.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
             // Full-bleed Hero Carousel with floating brand bar overlay
             if (heroMovies.isNotEmpty()) {
-                item {
+                item(key = "home_hero") {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         CinematicHeroCarousel(
                             movies = heroMovies,
@@ -358,7 +362,7 @@ fun HomeScreen(
                     }
                 }
             } else {
-                item {
+                item(key = "home_brand_overlay") {
                     FloatingTopBrandOverlay(
                         hasActiveFilter = selectedTypeFilter != HomeTypeFilter.ALL ||
                             selectedSortOption != HomeSortOption.MOST_POPULAR,
@@ -367,86 +371,84 @@ fun HomeScreen(
                 }
             }
 
-            // TMDB-connected Categories bar starting with: الكل، أفلام، مسلسلات، أكشن، دراما...
-            item {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Column(Modifier.fillMaxWidth()) {
-                        LazyRow(
+            // TMDB-connected Categories bar
+            item(key = "home_categories_bar") {
+                Column(Modifier.fillMaxWidth()) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(homeCategories, key = { "cat_$it" }) { category ->
+                            val selected = selectedCategory == category
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    when (category) {
+                                        "all" -> viewModel.selectCategory("all")
+                                        "movies" -> onOpenMovies()
+                                        "series" -> onOpenSeries()
+                                        "anime" -> onOpenAnime()
+                                        "channels" -> onOpenLiveTv()
+                                        else -> onOpenCategory(category)
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = strings.categoryLabel(category),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PrimaryRed,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = BackgroundSecondary,
+                                    labelColor = TextSecondary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    borderColor = GlassBorder,
+                                    selectedBorderColor = PrimaryRed.copy(alpha = 0.8f)
+                                ),
+                                modifier = Modifier.testTag("category_chip_$category")
+                            )
+                        }
+                    }
+
+                    if (isCategoryLoading) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 12.dp, bottom = 4.dp),
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            items(homeCategories) { category ->
-                                val selected = selectedCategory == category
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        when (category) {
-                                            "الكل" -> viewModel.selectCategory("الكل")
-                                            "أفلام" -> onOpenMovies()
-                                            "مسلسلات" -> onOpenSeries()
-                                            "أنمي" -> onOpenAnime()
-                                            "قنوات" -> onOpenLiveTv()
-                                            else -> onOpenCategory(category)
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = category,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PrimaryRed,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = BackgroundSecondary,
-                                        labelColor = TextSecondary
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        borderColor = GlassBorder,
-                                        selectedBorderColor = PrimaryRed.copy(alpha = 0.8f)
-                                    ),
-                                    modifier = Modifier.testTag("category_chip_$category")
-                                )
-                            }
-                        }
-
-                        if (isCategoryLoading) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                            Surface(
+                                color = BackgroundSecondary,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(0.75.dp, GlassBorder)
                             ) {
-                                Surface(
-                                    color = BackgroundSecondary,
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(0.75.dp, GlassBorder)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = PrimaryRed,
-                                            strokeWidth = 2.2.dp,
-                                            modifier = Modifier
-                                                .size(18.dp)
-                                                .testTag("category_loading_indicator")
-                                        )
-                                        Text(
-                                            text = "جار تحميل $selectedCategory...",
-                                            color = TextSecondary,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
+                                    CircularProgressIndicator(
+                                        color = PrimaryRed,
+                                        strokeWidth = 2.2.dp,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .testTag("category_loading_indicator")
+                                    )
+                                    Text(
+                                        text = strings.formatLoadingTitle(strings.categoryLabel(selectedCategory)),
+                                        color = TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
                                 }
                             }
                         }
@@ -455,7 +457,7 @@ fun HomeScreen(
             }
 
             if (errorMessage != null) {
-                item {
+                item(key = "home_error_banner") {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -476,7 +478,7 @@ fun HomeScreen(
                                 tint = TextSecondary,
                                 modifier = Modifier.padding(bottom = 10.dp)
                             )
-                            Text("تعذر تحميل المحتوى", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(strings.homeLoadErrorTitle, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 errorMessage.orEmpty(),
                                 color = TextSecondary,
@@ -489,14 +491,14 @@ fun HomeScreen(
                             ) {
                                 Icon(Icons.Filled.Refresh, contentDescription = null, tint = PrimaryRed)
                                 Spacer(Modifier.width(6.dp))
-                                Text("حاول مجدداً", color = PrimaryRed, fontWeight = FontWeight.Bold)
+                                Text(strings.retry, color = PrimaryRed, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
             }
 
-            if (selectedCategory == "قنوات") {
+            if (selectedCategory == "channels" || selectedCategory == "قنوات") {
                 liveChannelsTabItems(
                     channels = liveChannels,
                     genres = liveGenres,
@@ -518,7 +520,7 @@ fun HomeScreen(
             } else {
                 // 16:9 Continue Watching Section
                 if (continueItems.isNotEmpty()) {
-                    item {
+                    item(key = "home_continue_watching") {
                         ContinueWatchingSection(
                             items = continueItems,
                             onItemClick = onContinueWatching
@@ -526,10 +528,10 @@ fun HomeScreen(
                     }
                 }
 
-                // Live TV Channels quick row on "الكل" when IPTV / Live TV addons are installed
-                if (selectedCategory == "الكل" && liveChannels.isNotEmpty()) {
+                // Live TV Channels quick row when IPTV / Live TV addons are installed
+                if ((selectedCategory == "all" || selectedCategory == "الكل") && liveChannels.isNotEmpty()) {
                     if (liveErrorMessage != null) {
-                        item {
+                        item(key = "home_live_error") {
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -547,7 +549,7 @@ fun HomeScreen(
                             }
                         }
                     }
-                    item {
+                    item(key = "home_live_channels_row") {
                         LiveChannelsHorizontalSection(
                             channels = liveChannels,
                             resolvingChannelId = resolvingChannelId,
@@ -560,11 +562,15 @@ fun HomeScreen(
                 // Catalog Rows dynamically matching loaded TMDB category & type filter
                 if (trendingMovies.isNotEmpty()) {
                     val moviesTitle = when (displayedCategory) {
-                        "أفلام" -> "أفلام رائجة هذا الأسبوع"
-                        "الكل" -> "الأفلام الرائجة"
-                        else -> "أفلام $displayedCategory"
+                        "movies", "أفلام" -> if (strings.isRtl) "أفلام رائجة هذا الأسبوع" else "Trending Movies This Week"
+                        "all", "الكل" -> strings.sectionTrendingMovies
+                        else -> if (strings.isRtl) {
+                            "أفلام ${strings.categoryLabel(displayedCategory)}"
+                        } else {
+                            "${strings.categoryLabel(displayedCategory)} Movies"
+                        }
                     }
-                    item {
+                    item(key = "home_trending_movies") {
                         MovieSection(
                             title = moviesTitle,
                             movies = trendingMovies,
@@ -578,9 +584,9 @@ fun HomeScreen(
                 }
 
                 if (popularMovies.isNotEmpty()) {
-                    item {
+                    item(key = "home_popular_movies") {
                         MovieSection(
-                            title = "الأفلام الأكثر شعبية",
+                            title = strings.sectionPopularMovies,
                             movies = popularMovies,
                             favoriteKeys = favoriteKeys,
                             onMovieClick = onMovieClick,
@@ -593,11 +599,15 @@ fun HomeScreen(
 
                 if (latestSeries.isNotEmpty()) {
                     val seriesTitle = when (displayedCategory) {
-                        "مسلسلات" -> "مسلسلات رائجة هذا الأسبوع"
-                        "الكل" -> "المسلسلات الرائجة"
-                        else -> "مسلسلات $displayedCategory"
+                        "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات رائجة هذا الأسبوع" else "Trending Series This Week"
+                        "all", "الكل" -> strings.sectionLatestSeries
+                        else -> if (strings.isRtl) {
+                            "مسلسلات ${strings.categoryLabel(displayedCategory)}"
+                        } else {
+                            "${strings.categoryLabel(displayedCategory)} Series"
+                        }
                     }
-                    item {
+                    item(key = "home_latest_series") {
                         MovieSection(
                             title = seriesTitle,
                             movies = latestSeries,
@@ -611,9 +621,9 @@ fun HomeScreen(
                 }
 
                 if (popularSeries.isNotEmpty()) {
-                    item {
+                    item(key = "home_popular_series") {
                         MovieSection(
-                            title = "المسلسلات الأكثر شعبية",
+                            title = strings.sectionPopularSeries,
                             movies = popularSeries,
                             favoriteKeys = favoriteKeys,
                             onMovieClick = onMovieClick,
@@ -626,11 +636,11 @@ fun HomeScreen(
 
                 if (topRated.isNotEmpty()) {
                     val topRatedTitle = when (displayedCategory) {
-                        "أفلام" -> "أفلام الأعلى تقييماً"
-                        "مسلسلات" -> "مسلسلات الأعلى تقييماً"
-                        else -> "الأعلى تقييماً"
+                        "movies", "أفلام" -> if (strings.isRtl) "أفلام الأعلى تقييماً" else "Top Rated Movies"
+                        "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات الأعلى تقييماً" else "Top Rated Series"
+                        else -> strings.sectionTopRated
                     }
-                    item {
+                    item(key = "home_top_rated") {
                         MovieSection(
                             title = topRatedTitle,
                             movies = topRated,
@@ -643,9 +653,9 @@ fun HomeScreen(
                 }
 
                 if (anime.isNotEmpty()) {
-                    item {
+                    item(key = "home_anime") {
                         MovieSection(
-                            title = "عالم الأنمي",
+                            title = strings.sectionAnime,
                             movies = anime,
                             favoriteKeys = favoriteKeys,
                             onMovieClick = onMovieClick,
@@ -657,7 +667,7 @@ fun HomeScreen(
                 }
             }
 
-            item { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
+            item(key = "home_bottom_spacer") { Spacer(Modifier.navigationBarsPadding().height(28.dp)) }
         }
         }
     }
@@ -669,6 +679,7 @@ private fun FloatingTopBrandOverlay(
     onFilterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -689,14 +700,14 @@ private fun FloatingTopBrandOverlay(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.cinestream_icon_fg),
-                    contentDescription = "CineStream",
+                    contentDescription = strings.splashLogoDescription,
                     modifier = Modifier
                         .size(24.dp)
                         .clip(CircleShape),
                     contentScale = ContentScale.Crop
                 )
                 Text(
-                    text = "CineStream",
+                    text = strings.appName,
                     style = TextStyle(
                         brush = Brush.linearGradient(
                             colors = listOf(Color.White, AccentGold)
@@ -721,7 +732,7 @@ private fun FloatingTopBrandOverlay(
             ) {
                 Icon(
                     imageVector = Icons.Filled.FilterList,
-                    contentDescription = "تصفية وفرز المحتوى",
+                    contentDescription = strings.filterSheetTitle,
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )

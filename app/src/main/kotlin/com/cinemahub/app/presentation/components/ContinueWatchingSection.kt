@@ -34,13 +34,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.domain.model.WatchHistory
+import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.GlassBorder
@@ -53,13 +58,14 @@ fun ContinueWatchingSection(
     onItemClick: (WatchHistory) -> Unit
 ) {
     if (items.isEmpty()) return
+    val strings = LocalAppStrings.current
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 18.dp, bottom = 8.dp)
     ) {
-        SectionHeader(title = "متابعة المشاهدة")
+        SectionHeader(title = strings.continueWatching)
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
@@ -80,9 +86,10 @@ private fun ContinueWatchingCard(
     item: WatchHistory,
     onClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val shape = RoundedCornerShape(18.dp)
     val imageModel = item.backdropUrl.ifBlank { item.posterUrl }
-    val remainingBadge = formatRemainingTime(item.progressInSeconds, item.durationInSeconds)
+    val remainingBadge = strings.formatContinueRemaining(item.progressInSeconds, item.durationInSeconds)
     val progressFraction = if (item.durationInSeconds > 0) {
         (item.progressInSeconds.toFloat() / item.durationInSeconds.toFloat()).coerceIn(0.06f, 1f)
     } else {
@@ -102,11 +109,18 @@ private fun ContinueWatchingCard(
         shadowElevation = 8.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val context = LocalContext.current
             AsyncImage(
-                model = imageModel,
+                model = ImageRequest.Builder(context)
+                    .data(ImageUrlUtils.upgradeThumbnailUrl(imageModel))
+                    .size(640, 360)
+                    .precision(Precision.INEXACT)
+                    .crossfade(true)
+                    .build(),
                 contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter
             )
 
             // Top + Bottom cinematic gradient scrim
@@ -166,7 +180,7 @@ private fun ContinueWatchingCard(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "متابعة ${item.title}",
+                        contentDescription = "${strings.resume} ${item.title}",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
