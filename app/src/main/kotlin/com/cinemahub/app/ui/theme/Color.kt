@@ -2,29 +2,29 @@ package com.cinemahub.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Background Colors
-val BackgroundPrimary = Color(0xFF0F0F0F)
-val BackgroundSecondary = Color(0xFF1A1A1A)
-val BackgroundTertiary = Color(0xFF2A2A2A)
+// Deep Obsidian Cinematic Surfaces
+val BackgroundPrimary = Color(0xFF07080D)
+val BackgroundSecondary = Color(0xFF12151F)
+val BackgroundTertiary = Color(0xFF1C2030)
 
-// Primary Colors
+// Primary Crimson & Luxury Gold Accents
 val PrimaryRed = Color(0xFFE50914)
 val PrimaryRedDark = Color(0xFFB20710)
-
-// Accent Colors
-val AccentGold = Color(0xFFFFC107)
-val AccentBlue = Color(0xFF1E88E5)
+val AccentGold = Color(0xFFF5C451)
+val AccentBlue = Color(0xFF3B82F6)
 
 // Text Colors
-val TextPrimary = Color(0xFFFFFFFF)
-val TextSecondary = Color(0xFFB0B0B0)
-val TextTertiary = Color(0xFF6C757D)
+val TextPrimary = Color(0xFFF8FAFC)
+val TextSecondary = Color(0xFFA7B0C4)
+val TextTertiary = Color(0xFF6B7280)
 
-// Border Colors
-val BorderColor = Color(0xFF3A3A3A)
-val BorderLightColor = Color(0xFF4A4A4A)
+// Glass & Border Colors
+val GlassSurface = Color(0xD6121520)
+val GlassBorder = Color(0x2EFFFFFF)
+val BorderColor = Color(0xFF282D3E)
+val BorderLightColor = Color(0xFF3A4158)
 
 // Status Colors
-val SuccessColor = Color(0xFF4CAF50)
-val WarningColor = Color(0xFFFFC107)
-val ErrorColor = Color(0xFFFF5252)
+val SuccessColor = Color(0xFF22C55E)
+val WarningColor = Color(0xFFF5C451)
+val ErrorColor = Color(0xFFEF4444)

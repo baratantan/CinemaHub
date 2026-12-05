@@ -11,7 +11,10 @@ data class WatchHistory(
     val itemType: String,
     val title: String,
     val posterUrl: String = "",
+    val backdropUrl: String = "",
+    val episodeLabel: String = "",
     val lastWatchedAt: Long = System.currentTimeMillis(),
     val progressInSeconds: Int = 0,
+    val durationInSeconds: Int = 0,
     val videoUrl: String = ""
 )

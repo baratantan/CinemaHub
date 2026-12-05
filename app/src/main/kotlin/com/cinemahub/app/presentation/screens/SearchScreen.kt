@@ -1,16 +1,41 @@
 package com.cinemahub.app.presentation.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.presentation.components.MovieCard
@@ -27,7 +52,11 @@ import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 
 @Composable
-fun SearchScreen(viewModel: SearchViewModel = hiltViewModel(), onMovieClick: (Movie) -> Unit = {}, onBackClick: () -> Unit = {}) {
+fun SearchScreen(
+    viewModel: SearchViewModel = hiltViewModel(),
+    onMovieClick: (Movie) -> Unit = {},
+    onBackClick: () -> Unit = {}
+) {
     val query by viewModel.searchQuery.collectAsState()
     val results by viewModel.searchResults.collectAsState()
     val loading by viewModel.isLoading.collectAsState()
@@ -36,23 +65,71 @@ fun SearchScreen(viewModel: SearchViewModel = hiltViewModel(), onMovieClick: (Mo
     var year by remember { mutableStateOf("") }
     var minimum by remember { mutableFloatStateOf(0f) }
     var order by remember { mutableStateOf(MovieSortOrder.NEWEST) }
-    val visible = remember(results, genre, year, minimum, order) { filterAndSortMovies(results, genre, year, minimum, order) }
+    val visible = remember(results, genre, year, minimum, order) {
+        filterAndSortMovies(results, genre, year, minimum, order)
+    }
 
-    Column(Modifier.fillMaxSize().background(BackgroundPrimary)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundPrimary)
+    ) {
+        if (loading && results.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(color = PrimaryRed)
+                    Text(
+                        text = "جار البحث...",
+                        color = TextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+        Text(
+            text = "البحث",
+            color = TextPrimary,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)
+        )
         OutlinedTextField(
             value = query,
             onValueChange = viewModel::updateSearchQuery,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            placeholder = { Text("ابحث في إضافات Stremio...", color = TextSecondary) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            placeholder = { Text("ابحث عن أفلام ومسلسلات...", color = TextSecondary) },
             leadingIcon = { Icon(Icons.Filled.Search, "بحث", tint = TextSecondary) },
-            colors = TextFieldDefaults.colors(unfocusedContainerColor = BackgroundTertiary, focusedContainerColor = BackgroundTertiary, unfocusedTextColor = TextPrimary, focusedTextColor = TextPrimary),
+            shape = RoundedCornerShape(16.dp),
+            colors = TextFieldDefaults.colors(
+                unfocusedContainerColor = BackgroundTertiary,
+                focusedContainerColor = BackgroundTertiary,
+                unfocusedTextColor = TextPrimary,
+                focusedTextColor = TextPrimary
+            ),
             singleLine = true
         )
         MovieFilterPanel(genre, { genre = it }, year, { year = it }, minimum, { minimum = it }, order, { order = it }, {
             genre = "الكل"; year = ""; minimum = 0f; order = MovieSortOrder.NEWEST
         })
         when {
-            loading && results.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = PrimaryRed) }
+            loading && results.isEmpty() -> Unit
             error != null -> Column(Modifier.fillMaxWidth().padding(20.dp)) {
                 Surface(color = BackgroundSecondary, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.padding(16.dp)) {
@@ -61,10 +138,34 @@ fun SearchScreen(viewModel: SearchViewModel = hiltViewModel(), onMovieClick: (Mo
                     }
                 }
             }
-            query.isNotBlank() && visible.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { Text("لا توجد نتائج من الإضافات المثبتة.", color = TextSecondary) }
-            else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
-                items(visible, key = { "${it.type}:${it.id}" }) { item -> MovieCard(item.title, item.posterUrl, item.rating, onClick = { onMovieClick(item) }) }
+            query.isNotBlank() && visible.isEmpty() -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 110.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("لا توجد نتائج مطابقة.", color = TextSecondary)
             }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 140.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(visible, key = { "${it.type}:${it.id}" }) { item ->
+                    MovieCard(
+                        title = item.title,
+                        posterUrl = item.posterUrl,
+                        rating = item.rating,
+                        onClick = { onMovieClick(item) }
+                    )
+                }
+            }
+        }
         }
     }
 }

@@ -7,10 +7,12 @@ import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,18 +67,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             CinemaHubTheme {
                 val systemUiController = rememberSystemUiController()
-                systemUiController.setSystemBarsColor(color = Color(0xFF080A10), darkIcons = false)
+                systemUiController.setStatusBarColor(color = Color.Transparent, darkIcons = false)
+                systemUiController.setNavigationBarColor(color = Color.Transparent, darkIcons = false)
                 var showBrandSplash by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
-                    // Keep the Compose reveal brief while allowing navigation to initialize underneath.
-                    delay(1_450L)
+                    delay(2_250L)
                     showBrandSplash = false
                 }
-                Surface(modifier = Modifier.background(Color(0xFF080A10))) {
+                Surface(modifier = Modifier.background(Color(0xFF07080D))) {
                     Box(Modifier.fillMaxSize()) {
                         CinemaHubApp()
                         CinemaHubSplashScreen(

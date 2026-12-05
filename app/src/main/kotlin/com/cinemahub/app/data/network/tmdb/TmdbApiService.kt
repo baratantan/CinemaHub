@@ -1,34 +1,75 @@
 package com.cinemahub.app.data.network.tmdb
 
+import com.cinemahub.app.domain.model.Movie
 import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.Query
 
-/** TMDB endpoints used to populate the home catalog and search. */
+/** TMDB endpoints routed through Cloudflare Worker proxy (adds api_key server-side). */
 interface TmdbApiService {
     @GET("movie/popular")
     suspend fun getPopularMovies(
-        @Query("api_key") apiKey: String,
+        @Query("language") language: String = "ar-SA",
+        @Query("page") page: Int = 1
+    ): TmdbPageResponse
+
+    @GET("movie/top_rated")
+    suspend fun getTopRatedMovies(
         @Query("language") language: String = "ar-SA",
         @Query("page") page: Int = 1
     ): TmdbPageResponse
 
     @GET("trending/movie/week")
     suspend fun getTrendingMovies(
-        @Query("api_key") apiKey: String,
         @Query("language") language: String = "ar-SA",
         @Query("page") page: Int = 1
     ): TmdbPageResponse
 
+    @GET("tv/popular")
+    suspend fun getPopularSeries(
+        @Query("language") language: String = "ar-SA",
+        @Query("page") page: Int = 1
+    ): TmdbTvPageResponse
+
+    @GET("tv/top_rated")
+    suspend fun getTopRatedSeries(
+        @Query("language") language: String = "ar-SA",
+        @Query("page") page: Int = 1
+    ): TmdbTvPageResponse
+
+    @GET("trending/tv/week")
+    suspend fun getTrendingSeries(
+        @Query("language") language: String = "ar-SA",
+        @Query("page") page: Int = 1
+    ): TmdbTvPageResponse
+
     @GET("tv/on_the_air")
     suspend fun getLatestSeries(
-        @Query("api_key") apiKey: String,
         @Query("language") language: String = "ar-SA",
+        @Query("page") page: Int = 1
+    ): TmdbTvPageResponse
+
+    @GET("discover/movie")
+    suspend fun discoverMovies(
+        @Query("language") language: String = "ar-SA",
+        @Query("with_genres") genreIds: String? = null,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("vote_count.gte") minVotes: Int? = null,
+        @Query("page") page: Int = 1
+    ): TmdbPageResponse
+
+    @GET("discover/tv")
+    suspend fun discoverSeries(
+        @Query("language") language: String = "ar-SA",
+        @Query("with_genres") genreIds: String? = null,
+        @Query("with_original_language") originalLanguage: String? = null,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("vote_count.gte") minVotes: Int? = null,
         @Query("page") page: Int = 1
     ): TmdbTvPageResponse
 
     @GET("discover/tv")
     suspend fun getAnimeSeries(
-        @Query("api_key") apiKey: String,
         @Query("language") language: String = "ar-SA",
         @Query("with_genres") genreId: Int = 16,
         @Query("with_original_language") originalLanguage: String = "ja",
@@ -38,12 +79,42 @@ interface TmdbApiService {
 
     @GET("search/movie")
     suspend fun searchMovies(
-        @Query("api_key") apiKey: String,
         @Query("query") query: String,
         @Query("language") language: String = "ar-SA",
         @Query("page") page: Int = 1,
         @Query("include_adult") includeAdult: Boolean = false
     ): TmdbPageResponse
+
+    @GET("search/tv")
+    suspend fun searchSeries(
+        @Query("query") query: String,
+        @Query("language") language: String = "ar-SA",
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false
+    ): TmdbTvPageResponse
+
+    @GET("movie/{movie_id}")
+    suspend fun getMovieDetails(
+        @Path("movie_id") movieId: Int,
+        @Query("language") language: String = "ar",
+        @Query("append_to_response") appendToResponse: String = "external_ids,credits,videos,recommendations,similar",
+        @Query("include_video_language") includeVideoLanguage: String = "ar,en,null"
+    ): TmdbMovieDetailsResponse
+
+    @GET("tv/{tv_id}")
+    suspend fun getTvDetails(
+        @Path("tv_id") tvId: Int,
+        @Query("language") language: String = "ar",
+        @Query("append_to_response") appendToResponse: String = "external_ids,credits,videos,recommendations,similar",
+        @Query("include_video_language") includeVideoLanguage: String = "ar,en,null"
+    ): TmdbTvDetailsResponse
+
+    @GET("tv/{tv_id}/season/{season_number}")
+    suspend fun getTvSeasonDetails(
+        @Path("tv_id") tvId: Int,
+        @Path("season_number") seasonNumber: Int,
+        @Query("language") language: String = "ar"
+    ): TmdbSeasonResponse
 }
 
 data class TmdbPageResponse(
@@ -60,6 +131,144 @@ data class TmdbTvPageResponse(
     val total_results: Int = 0
 )
 
+data class TmdbGenre(
+    val id: Int = 0,
+    val name: String = ""
+)
+
+data class TmdbExternalIds(
+    val imdb_id: String? = null,
+    val tvdb_id: Int? = null
+)
+
+data class TmdbCastMember(
+    val id: Int = 0,
+    val name: String = "",
+    val character: String? = null,
+    val profile_path: String? = null,
+    val order: Int = 0
+)
+
+data class TmdbCreditsResponse(
+    val cast: List<TmdbCastMember> = emptyList()
+)
+
+data class TmdbVideoItem(
+    val id: String = "",
+    val key: String = "",
+    val name: String = "",
+    val site: String = "",
+    val type: String = "",
+    val official: Boolean = false
+)
+
+data class TmdbVideosResponse(
+    val results: List<TmdbVideoItem> = emptyList()
+)
+
+data class TmdbMovieDetailsResponse(
+    val id: Int = 0,
+    val title: String = "",
+    val overview: String? = null,
+    val poster_path: String? = null,
+    val backdrop_path: String? = null,
+    val release_date: String? = null,
+    val vote_average: Double = 0.0,
+    val runtime: Int? = null,
+    val status: String? = null,
+    val original_language: String? = null,
+    val imdb_id: String? = null,
+    val genres: List<TmdbGenre> = emptyList(),
+    val external_ids: TmdbExternalIds? = null,
+    val credits: TmdbCreditsResponse? = null,
+    val videos: TmdbVideosResponse? = null,
+    val recommendations: TmdbPageResponse? = null,
+    val similar: TmdbPageResponse? = null
+) {
+    fun toMovie(): Movie = Movie(
+        id = id.toString(),
+        title = title,
+        type = "movie",
+        description = overview.orEmpty(),
+        posterUrl = poster_path.toTmdbImageUrl("w500"),
+        backdropUrl = backdrop_path.toTmdbImageUrl("original"),
+        releaseDate = release_date.orEmpty(),
+        rating = vote_average,
+        duration = runtime ?: 0,
+        genre = genres.map(TmdbGenre::name).filter(String::isNotBlank),
+        imdbId = imdb_id?.takeIf(String::isNotBlank) ?: external_ids?.imdb_id?.takeIf(String::isNotBlank),
+        runtimeMinutes = runtime ?: 0
+    )
+}
+
+data class TmdbSeasonSummary(
+    val id: Int = 0,
+    val name: String = "",
+    val season_number: Int = 0,
+    val episode_count: Int = 0,
+    val poster_path: String? = null,
+    val air_date: String? = null
+)
+
+data class TmdbTvDetailsResponse(
+    val id: Int = 0,
+    val name: String = "",
+    val overview: String? = null,
+    val poster_path: String? = null,
+    val backdrop_path: String? = null,
+    val first_air_date: String? = null,
+    val last_air_date: String? = null,
+    val in_production: Boolean = false,
+    val status: String? = null,
+    val original_language: String? = null,
+    val vote_average: Double = 0.0,
+    val number_of_seasons: Int = 0,
+    val number_of_episodes: Int = 0,
+    val episode_run_time: List<Int> = emptyList(),
+    val genres: List<TmdbGenre> = emptyList(),
+    val seasons: List<TmdbSeasonSummary> = emptyList(),
+    val external_ids: TmdbExternalIds? = null,
+    val credits: TmdbCreditsResponse? = null,
+    val videos: TmdbVideosResponse? = null,
+    val recommendations: TmdbTvPageResponse? = null,
+    val similar: TmdbTvPageResponse? = null
+) {
+    fun toMovie(): Movie = Movie(
+        id = id.toString(),
+        title = name,
+        type = "series",
+        description = overview.orEmpty(),
+        posterUrl = poster_path.toTmdbImageUrl("w500"),
+        backdropUrl = backdrop_path.toTmdbImageUrl("original"),
+        releaseDate = first_air_date.orEmpty(),
+        rating = vote_average,
+        duration = number_of_episodes,
+        genre = genres.map(TmdbGenre::name).filter(String::isNotBlank),
+        imdbId = external_ids?.imdb_id?.takeIf(String::isNotBlank),
+        runtimeMinutes = episode_run_time.firstOrNull() ?: 0
+    )
+}
+
+data class TmdbSeasonResponse(
+    val id: Int = 0,
+    val name: String = "",
+    val season_number: Int = 1,
+    val episodes: List<TmdbEpisode> = emptyList()
+)
+
+data class TmdbEpisode(
+    val id: Int = 0,
+    val name: String = "",
+    val overview: String? = null,
+    val episode_number: Int = 1,
+    val season_number: Int = 1,
+    val still_path: String? = null,
+    val air_date: String? = null,
+    val runtime: Int? = null
+) {
+    fun stillUrl(): String = still_path.toTmdbImageUrl("w500")
+}
+
 data class TmdbMovieResult(
     val id: Int = 0,
     val title: String = "",
@@ -70,9 +279,10 @@ data class TmdbMovieResult(
     val vote_average: Double = 0.0,
     val genre_ids: List<Int> = emptyList()
 ) {
-    fun toMovie(): com.cinemahub.app.domain.model.Movie = com.cinemahub.app.domain.model.Movie(
+    fun toMovie(): Movie = Movie(
         id = id.toString(),
         title = title,
+        type = "movie",
         description = overview.orEmpty(),
         posterUrl = poster_path.toTmdbImageUrl("w500"),
         backdropUrl = backdrop_path.toTmdbImageUrl("original"),
@@ -80,9 +290,6 @@ data class TmdbMovieResult(
         rating = vote_average,
         genre = genre_ids.mapNotNull(TMDB_GENRES::get)
     )
-
-    private fun String?.toTmdbImageUrl(size: String): String =
-        this?.takeIf(String::isNotBlank)?.let { "https://image.tmdb.org/t/p/$size$it" }.orEmpty()
 
     private companion object {
         val TMDB_GENRES = mapOf(
@@ -105,21 +312,17 @@ data class TmdbTvResult(
     val vote_average: Double = 0.0,
     val genre_ids: List<Int> = emptyList()
 ) {
-    /** Maps TV metadata for display only; TV items are not persisted as movies. */
-    fun toCatalogMovie(): com.cinemahub.app.domain.model.Movie = com.cinemahub.app.domain.model.Movie(
+    fun toCatalogMovie(): Movie = Movie(
         id = id.toString(),
         title = name,
-        type = "series",
+        type = if (16 in genre_ids) "anime" else "series",
         description = overview.orEmpty(),
-        posterUrl = poster_path.toImageUrl("w500"),
-        backdropUrl = backdrop_path.toImageUrl("original"),
+        posterUrl = poster_path.toTmdbImageUrl("w500"),
+        backdropUrl = backdrop_path.toTmdbImageUrl("original"),
         releaseDate = first_air_date.orEmpty(),
         rating = vote_average,
         genre = genre_ids.mapNotNull(TV_GENRES::get)
     )
-
-    private fun String?.toImageUrl(size: String): String =
-        this?.takeIf(String::isNotBlank)?.let { "https://image.tmdb.org/t/p/$size$it" }.orEmpty()
 
     private companion object {
         val TV_GENRES = mapOf(
@@ -131,3 +334,6 @@ data class TmdbTvResult(
         )
     }
 }
+
+internal fun String?.toTmdbImageUrl(size: String): String =
+    this?.takeIf(String::isNotBlank)?.let { "https://image.tmdb.org/t/p/$size$it" }.orEmpty()

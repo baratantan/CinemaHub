@@ -8,12 +8,19 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 class FavoritesViewModel @Inject constructor(
-    favoriteDao: FavoriteDao
+    private val favoriteDao: FavoriteDao
 ) : ViewModel() {
     val favorites: StateFlow<List<Favorite>> = favoriteDao.getFavorites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun removeFavorite(id: String, type: String) {
+        viewModelScope.launch {
+            favoriteDao.deleteFavoriteById(id, type)
+        }
+    }
 }

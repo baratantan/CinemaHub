@@ -1,0 +1,509 @@
+package com.cinemahub.app.presentation.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import com.cinemahub.app.data.network.stremio.StremioAddonRepository
+import com.cinemahub.app.domain.model.StremioAddonEntity
+import com.cinemahub.app.presentation.viewmodel.AddonsViewModel
+import com.cinemahub.app.ui.theme.AccentBlue
+import com.cinemahub.app.ui.theme.AccentGold
+import com.cinemahub.app.ui.theme.BackgroundPrimary
+import com.cinemahub.app.ui.theme.BackgroundSecondary
+import com.cinemahub.app.ui.theme.BackgroundTertiary
+import com.cinemahub.app.ui.theme.ErrorColor
+import com.cinemahub.app.ui.theme.PrimaryRed
+import com.cinemahub.app.ui.theme.SuccessColor
+import com.cinemahub.app.ui.theme.TextPrimary
+import com.cinemahub.app.ui.theme.TextSecondary
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AddonsManagerScreen(
+    viewModel: AddonsViewModel = hiltViewModel(),
+    onBackClick: () -> Unit = {}
+) {
+    val addons by viewModel.addons.collectAsState()
+    val urlInput by viewModel.urlInput.collectAsState()
+    val isInstalling by viewModel.isInstalling.collectAsState()
+    val refreshingBaseUrl by viewModel.refreshingBaseUrl.collectAsState()
+    val errorMessage by viewModel.errorMessage.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
+
+    val enabledCount = addons.count { it.isEnabled }
+
+    Scaffold(
+        containerColor = BackgroundPrimary,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = "إدارة إضافات Stremio",
+                            color = TextPrimary,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "$enabledCount مفعّلة من أصل ${addons.size}",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBackClick,
+                        modifier = Modifier.testTag("addons_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowBack,
+                            contentDescription = "رجوع",
+                            tint = TextPrimary
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = BackgroundPrimary)
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BackgroundPrimary)
+                .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 116.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = BackgroundSecondary,
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            text = "تثبيت إضافة Stremio جديدة",
+                            color = TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "أدخل رابط manifest.json أو رابط stremio://. يتم جلب بيانات الإضافة وحفظها محلياً في Room.",
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = viewModel::updateUrlInput,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("addon_manifest_input"),
+                            label = { Text("رابط manifest.json") },
+                            placeholder = { Text("https://example.com/manifest.json") },
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = PrimaryRed,
+                                unfocusedBorderColor = BackgroundTertiary,
+                                focusedLabelColor = PrimaryRed,
+                                unfocusedLabelColor = TextSecondary,
+                                cursorColor = PrimaryRed
+                            )
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = { viewModel.installAddon() },
+                            enabled = !isInstalling,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("install_addon_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            if (isInstalling) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("جاري التحقق والتثبيت...", color = Color.White)
+                            } else {
+                                Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White)
+                                Spacer(Modifier.width(6.dp))
+                                Text("تثبيت الإضافة", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        AnimatedVisibility(visible = errorMessage != null) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                color = ErrorColor,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 10.dp)
+                            )
+                        }
+                        AnimatedVisibility(visible = statusMessage != null) {
+                            Row(
+                                modifier = Modifier.padding(top = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = SuccessColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = statusMessage.orEmpty(),
+                                    color = SuccessColor,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Text("إضافات رسمية سريعة:", color = TextSecondary, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AssistChip(
+                                onClick = {
+                                    viewModel.installAddon("${StremioAddonRepository.DEFAULT_CINEMETA_BASE}/manifest.json")
+                                },
+                                label = { Text("Cinemeta (بيانات)") },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = BackgroundTertiary,
+                                    labelColor = TextPrimary
+                                )
+                            )
+                            AssistChip(
+                                onClick = {
+                                    viewModel.installAddon(StremioAddonRepository.DEFAULT_OPENSUBTITLES_MANIFEST)
+                                },
+                                label = { Text("OpenSubtitles v3 (ترجمة)") },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = BackgroundTertiary,
+                                    labelColor = TextPrimary
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "الإضافات المثبتة (${addons.size})",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                )
+            }
+
+            if (addons.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = BackgroundSecondary,
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Extension,
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "لا توجد إضافات مثبتة",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "أضف رابط manifest.json لإضافة بث أو ترجمة للبدء.",
+                                color = TextSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(addons, key = { it.baseUrl }) { addon ->
+                    AddonItemCard(
+                        addon = addon,
+                        isRefreshing = refreshingBaseUrl == addon.baseUrl,
+                        onToggle = { enabled -> viewModel.toggleAddon(addon.baseUrl, enabled) },
+                        onRefresh = { viewModel.refreshAddon(addon.baseUrl) },
+                        onDelete = { viewModel.removeAddon(addon.baseUrl) }
+                    )
+                }
+            }
+
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddonItemCard(
+    addon: StremioAddonEntity,
+    isRefreshing: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("addon_card_${addon.addonId}"),
+        color = BackgroundSecondary,
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BackgroundTertiary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!addon.logoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = addon.logoUrl,
+                            contentDescription = addon.name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Extension,
+                            contentDescription = addon.name,
+                            tint = PrimaryRed,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = addon.name,
+                            color = TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Surface(
+                            color = BackgroundTertiary,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "v${addon.version}",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = addon.manifestUrl,
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
+                    )
+                }
+
+                Switch(
+                    checked = addon.isEnabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("addon_switch_${addon.addonId}"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = PrimaryRed,
+                        uncheckedThumbColor = TextSecondary,
+                        uncheckedTrackColor = BackgroundTertiary
+                    )
+                )
+            }
+
+            if (addon.description.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = addon.description,
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 18.sp
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                addon.resources.forEach { res ->
+                    val badgeColor = when (res) {
+                        "stream" -> PrimaryRed.copy(alpha = 0.22f)
+                        "subtitles" -> AccentBlue.copy(alpha = 0.22f)
+                        "catalog" -> AccentGold.copy(alpha = 0.2f)
+                        else -> BackgroundTertiary
+                    }
+                    val textColor = when (res) {
+                        "stream" -> PrimaryRed
+                        "subtitles" -> AccentBlue
+                        "catalog" -> AccentGold
+                        else -> TextSecondary
+                    }
+                    Surface(color = badgeColor, shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = res,
+                            color = textColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                addon.types.forEach { type ->
+                    Surface(color = BackgroundTertiary, shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = type,
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshing,
+                    modifier = Modifier.testTag("addon_refresh_${addon.addonId}")
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            color = PrimaryRed,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "تحديث الإضافة",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .testTag("addon_delete_${addon.addonId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = "حذف الإضافة",
+                        tint = ErrorColor
+                    )
+                }
+            }
+        }
+    }
+}

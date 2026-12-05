@@ -1,0 +1,116 @@
+package com.cinemahub.app.presentation.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.cinemahub.app.data.network.stremio.StremioAddonRepository
+import com.cinemahub.app.domain.model.StremioAddonEntity
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class AddonsViewModel @Inject constructor(
+    private val addonRepository: StremioAddonRepository
+) : ViewModel() {
+
+    val addons: StateFlow<List<StremioAddonEntity>> = addonRepository.observeAllAddons()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _urlInput = MutableStateFlow("")
+    val urlInput: StateFlow<String> = _urlInput.asStateFlow()
+
+    private val _isInstalling = MutableStateFlow(false)
+    val isInstalling: StateFlow<Boolean> = _isInstalling.asStateFlow()
+
+    private val _refreshingBaseUrl = MutableStateFlow<String?>(null)
+    val refreshingBaseUrl: StateFlow<String?> = _refreshingBaseUrl.asStateFlow()
+
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            addonRepository.ensureSeeded()
+        }
+    }
+
+    fun updateUrlInput(value: String) {
+        _urlInput.value = value
+        _errorMessage.value = null
+        _statusMessage.value = null
+    }
+
+    fun installAddon(rawUrl: String = _urlInput.value) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) {
+            _errorMessage.value = "أدخل رابط manifest.json الخاص بالإضافة"
+            return
+        }
+        viewModelScope.launch {
+            _isInstalling.value = true
+            _errorMessage.value = null
+            _statusMessage.value = null
+            val result = addonRepository.installAddon(trimmed)
+            result.onSuccess { installed ->
+                _urlInput.value = ""
+                val channelCount = addonRepository.liveCatalogState.value.channels
+                    .count { it.addonBaseUrl == installed.baseUrl }
+                _statusMessage.value = if (channelCount > 0) {
+                    "تم تثبيت ${installed.name} (v${installed.version}) وجلب $channelCount قناة مباشرة"
+                } else {
+                    "تم تثبيت ${installed.name} (v${installed.version}) بنجاح"
+                }
+            }.onFailure { error ->
+                _errorMessage.value = error.message ?: "تعذر قراءة ملف manifest.json"
+            }
+            _isInstalling.value = false
+        }
+    }
+
+    fun toggleAddon(baseUrl: String, enabled: Boolean) {
+        viewModelScope.launch {
+            addonRepository.setAddonEnabled(baseUrl, enabled)
+        }
+    }
+
+    fun removeAddon(baseUrl: String) {
+        viewModelScope.launch {
+            addonRepository.removeAddon(baseUrl)
+            _statusMessage.value = "تم حذف الإضافة"
+        }
+    }
+
+    fun refreshAddon(baseUrl: String) {
+        viewModelScope.launch {
+            _refreshingBaseUrl.value = baseUrl
+            _errorMessage.value = null
+            addonRepository.refreshAddon(baseUrl)
+                .onSuccess { updated ->
+                    val channelCount = addonRepository.liveCatalogState.value.channels
+                        .count { it.addonBaseUrl == updated.baseUrl }
+                    _statusMessage.value = if (channelCount > 0) {
+                        "تم تحديث ${updated.name} ($channelCount قناة مباشرة)"
+                    } else {
+                        "تم تحديث ${updated.name}"
+                    }
+                }
+                .onFailure { error ->
+                    _errorMessage.value = error.message ?: "تعذر تحديث بيانات الإضافة"
+                }
+            _refreshingBaseUrl.value = null
+        }
+    }
+
+    fun clearMessages() {
+        _errorMessage.value = null
+        _statusMessage.value = null
+    }
+}

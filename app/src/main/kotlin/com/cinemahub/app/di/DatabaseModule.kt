@@ -1,12 +1,12 @@
 package com.cinemahub.app.di
 
 import android.content.Context
-import androidx.room.Room
-import com.cinemahub.app.data.local.database.CinemaHubDatabase
+import com.cinemahub.app.data.local.dao.FavoriteDao
 import com.cinemahub.app.data.local.dao.MovieDao
 import com.cinemahub.app.data.local.dao.SeriesDao
+import com.cinemahub.app.data.local.dao.StremioAddonDao
 import com.cinemahub.app.data.local.dao.WatchHistoryDao
-import com.cinemahub.app.data.local.dao.FavoriteDao
+import com.cinemahub.app.data.local.database.CinemaHubDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -22,31 +22,25 @@ object DatabaseModule {
     @Provides
     fun provideCinemaHubDatabase(
         @ApplicationContext context: Context
-    ): CinemaHubDatabase {
-        return CinemaHubDatabase.getDatabase(context)
-    }
+    ): CinemaHubDatabase = CinemaHubDatabase.getDatabase(context)
 
     @Provides
     @Singleton
-    fun provideMovieDao(database: CinemaHubDatabase): MovieDao {
-        return database.movieDao()
-    }
+    fun provideMovieDao(database: CinemaHubDatabase): MovieDao = database.movieDao()
 
     @Provides
     @Singleton
-    fun provideSeriesDao(database: CinemaHubDatabase): SeriesDao {
-        return database.seriesDao()
-    }
+    fun provideSeriesDao(database: CinemaHubDatabase): SeriesDao = database.seriesDao()
 
     @Provides
     @Singleton
-    fun provideWatchHistoryDao(database: CinemaHubDatabase): WatchHistoryDao {
-        return database.watchHistoryDao()
-    }
+    fun provideWatchHistoryDao(database: CinemaHubDatabase): WatchHistoryDao = database.watchHistoryDao()
 
     @Provides
     @Singleton
-    fun provideFavoriteDao(database: CinemaHubDatabase): FavoriteDao {
-        return database.favoriteDao()
-    }
+    fun provideFavoriteDao(database: CinemaHubDatabase): FavoriteDao = database.favoriteDao()
+
+    @Provides
+    @Singleton
+    fun provideStremioAddonDao(database: CinemaHubDatabase): StremioAddonDao = database.stremioAddonDao()
 }

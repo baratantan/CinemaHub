@@ -1,130 +1,376 @@
 package com.cinemahub.app.presentation.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.ui.theme.AccentGold
+import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.PrimaryRed
-import com.cinemahub.app.ui.theme.TextPrimary
+import com.cinemahub.app.ui.theme.SuccessColor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import java.util.Locale
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CinematicHeroCarousel(
+    movies: List<Movie>,
+    favoriteKeys: Set<String> = emptySet(),
+    onWatchNowClick: (Movie) -> Unit,
+    onToggleFavorite: (Movie) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val heroItems = movies.take(6)
+    if (heroItems.isEmpty()) return
+
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { heroItems.size })
+    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
+    val currentIsDragged by rememberUpdatedState(isDragged)
+
+    LaunchedEffect(heroItems.size, pagerState) {
+        if (heroItems.size <= 1) return@LaunchedEffect
+        while (currentCoroutineContext().isActive) {
+            delay(4_000L)
+            if (pagerState.isScrollInProgress || currentIsDragged) {
+                snapshotFlow { !pagerState.isScrollInProgress && !currentIsDragged }.first { it }
+                continue
+            }
+            val nextPage = (pagerState.currentPage + 1) % heroItems.size
+            try {
+                pagerState.animateScrollToPage(
+                    page = nextPage,
+                    animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+                )
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(485.dp)
+                .background(BackgroundPrimary)
+                .testTag("hero_carousel")
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                val movie = heroItems[page]
+                val isSaved = "${movie.type}:${movie.id}" in favoriteKeys
+                HeroSlide(
+                    movie = movie,
+                    isSaved = isSaved,
+                    onWatchNowClick = { onWatchNowClick(movie) },
+                    onToggleFavorite = { onToggleFavorite(movie) }
+                )
+            }
+
+            // Pagination dots centered at the very bottom of the hero (RTL aligned)
+            if (heroItems.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(heroItems.size) { index ->
+                        val isSelected = pagerState.currentPage == index
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (isSelected) 24.dp else 7.dp,
+                            animationSpec = spring(stiffness = 400f),
+                            label = "dotWidth"
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (isSelected) PrimaryRed else Color.White.copy(alpha = 0.35f),
+                            label = "dotColor"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(7.dp)
+                                .width(dotWidth)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
-fun FeaturedMovieCard(
-    title: String,
-    description: String,
-    backdropUrl: String,
-    rating: Double,
-    onClick: () -> Unit = {}
+private fun HeroSlide(
+    movie: Movie,
+    isSaved: Boolean,
+    onWatchNowClick: () -> Unit,
+    onToggleFavorite: () -> Unit
 ) {
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val hovered by interactions.collectIsHoveredAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.985f else if (hovered) 1.012f else 1f,
-        animationSpec = spring(stiffness = 420f),
-        label = "heroScale"
+    val imageUrl = movie.backdropUrl.ifBlank { movie.posterUrl }
+    val typeLabel = when (movie.type.lowercase(Locale.ROOT)) {
+        "series" -> "مسلسلات"
+        "anime" -> "أنمي"
+        else -> "أفلام"
+    }
+    val year = Regex("\\d{4}").find(movie.releaseDate)?.value.orEmpty()
+    val primaryGenre = movie.genre.firstOrNull().orEmpty()
+    val metaParts = listOf(typeLabel, primaryGenre, year).filter { it.isNotBlank() }.joinToString(" • ")
+
+    val favBgColor by animateColorAsState(
+        targetValue = if (isSaved) SuccessColor.copy(alpha = 0.24f) else Color(0x88141826),
+        label = "heroFavBg"
     )
-    val elevation by animateDpAsState(
-        targetValue = if (hovered) 14.dp else 4.dp,
-        animationSpec = spring(stiffness = 420f),
-        label = "heroElevation"
+    val favBorderColor by animateColorAsState(
+        targetValue = if (isSaved) SuccessColor.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.32f),
+        label = "heroFavBorder"
     )
-    val shape = RoundedCornerShape(24.dp)
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .height(390.dp)
-            .scale(scale)
-            .shadow(elevation, shape)
-            .clip(shape)
-            .background(Color(0xFF20232D))
-            .clickable(interactionSource = interactions, indication = null, onClick = onClick)
+            .fillMaxSize()
+            .clickable(onClick = onWatchNowClick)
     ) {
         AsyncImage(
-            model = backdropUrl,
-            contentDescription = title,
-            modifier = Modifier.fillMaxWidth().height(390.dp),
+            model = imageUrl,
+            contentDescription = movie.title,
+            modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
+
+        // Top subtle scrim for status bar icons and floating brand header
         Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to Color(0x26000000),
-                        0.35f to Color(0x08000000),
-                        0.62f to Color(0x66000000),
-                        1f to Color(0xF2080A10)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xB307080D),
+                            Color(0x4007080D),
+                            Color.Transparent
+                        )
                     )
                 )
-            )
         )
+
+        // Smooth bottom cinema gradient blending seamlessly into BackgroundPrimary
         Box(
-            Modifier.matchParentSize().background(
-                Brush.horizontalGradient(listOf(Color(0x40000000), Color.Transparent, Color(0x18000000)))
-            )
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.38f to Color(0x1807080D),
+                            0.64f to Color(0x9907080D),
+                            0.84f to Color(0xE607080D),
+                            1.0f to BackgroundPrimary
+                        )
+                    )
+                )
         )
+
         Column(
-            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 22.dp, vertical = 24.dp)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, bottom = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("مقترح لك", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(
-                title,
-                color = TextPrimary,
-                fontSize = 29.sp,
-                lineHeight = 34.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(top = 5.dp),
+                text = movie.title,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    lineHeight = 34.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.75f),
+                        offset = Offset(0f, 3f),
+                        blurRadius = 10f
+                    )
+                ),
+                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                description,
-                color = Color(0xFFE0E0E0),
-                modifier = Modifier.padding(top = 8.dp),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
-            )
-            Text("★  ${String.format("%.1f", rating)}", color = Color(0xFFFFC857), modifier = Modifier.padding(top = 8.dp))
-        }
-        Box(
-            modifier = Modifier.align(Alignment.Center).background(PrimaryRed.copy(alpha = 0.92f), CircleShape).padding(14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = "تشغيل $title", tint = Color.White)
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (metaParts.isNotBlank()) {
+                    Text(
+                        text = metaParts,
+                        color = Color(0xFFD6DCE8),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (movie.rating > 0.0) {
+                    if (metaParts.isNotBlank()) {
+                        Text(
+                            text = "  •  ",
+                            color = Color(0xFF7D8599),
+                            fontSize = 13.sp
+                        )
+                    }
+                    Surface(
+                        color = AccentGold.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = null,
+                                tint = AccentGold,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.1f IMDb", movie.rating),
+                                color = AccentGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Side-by-side Action Row: Primary "شاهد الآن" pill + Circular Glass "+ / ✓" Library button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onWatchNowClick,
+                    modifier = Modifier
+                        .widthIn(min = 188.dp, max = 236.dp)
+                        .height(48.dp)
+                        .testTag("hero_watch_now_button"),
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF07080D)
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "شاهد الآن",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = favBgColor,
+                    border = BorderStroke(1.dp, favBorderColor),
+                    shadowElevation = 6.dp
+                ) {
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hero_favorite_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Filled.Check else Icons.Filled.Add,
+                            contentDescription = if (isSaved) "تم الحفظ في قائمتي" else "إضافة للمكتبة",
+                            tint = if (isSaved) SuccessColor else Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
