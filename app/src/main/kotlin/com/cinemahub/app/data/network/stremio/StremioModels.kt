@@ -10,8 +10,8 @@ data class StremioManifest(
     @SerializedName("name") val name: String? = null,
     @SerializedName("description") val description: String? = null,
     @SerializedName("resources") val resources: List<JsonElement>? = null,
-    @SerializedName("types") val types: List<JsonElement>? = null,
-    @SerializedName("idPrefixes") val idPrefixes: List<JsonElement>? = null,
+    @SerializedName("types") val types: List<String>? = null,
+    @SerializedName("idPrefixes") val idPrefixes: List<String>? = null,
     @SerializedName("catalogs") val catalogs: List<StremioCatalog>? = null
 )
 

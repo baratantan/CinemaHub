@@ -190,14 +190,14 @@ class StremioAddonRepository @Inject constructor(@ApplicationContext private val
     private fun StremioManifest.supports(resource: String, type: String, id: String): Boolean {
         val resourceNames = resources.orEmpty().mapNotNull { value ->
             when {
-                value.isJsonPrimitive -> value.safeString()
-                value.isJsonObject -> value.asJsonObject.string("name")
-                else -> ""
+                value.isJsonPrimitive && value.asJsonPrimitive.isString -> value.asString
+                value.isJsonObject -> value.asJsonObject.string("name").ifBlank { null }
+                else -> null
             }
         }
         if (resourceNames.none { it == resource }) return false
         if (!types.isNullOrEmpty() && type !in types) return false
-        if (!idPrefixes.isNullOrEmpty() && idPrefixes.none(id::startsWith)) return false
+        if (!idPrefixes.isNullOrEmpty() && idPrefixes.none { prefix -> id.startsWith(prefix) }) return false
         return true
     }
 
