@@ -25,7 +25,7 @@ import com.cinemahub.app.domain.model.WatchHistory
         WatchHistory::class,
         StremioAddonEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

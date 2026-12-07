@@ -125,6 +125,14 @@ class PlayerViewModel @Inject constructor(
     private var channelsJob: Job? = null
     private var switchJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            addonRepository.addonRemovedEvents.collect { event ->
+                _allChannels.value = _allChannels.value.filterNot { it.addonBaseUrl in event.addonKeys }
+            }
+        }
+    }
+
     fun initSeriesContext(
         movieId: String,
         itemType: String,
@@ -252,13 +260,15 @@ class PlayerViewModel @Inject constructor(
                 )
                 val playableStreams = res.streams.filter { it.isDirectPlayable && !it.url.isNullOrBlank() }
                 val primary = playableStreams.firstOrNull()
-                if (primary?.url != null) {
+                    ?: res.streams.firstOrNull { it.canStreamInApp }
+                val primaryTarget = primary?.url ?: primary?.magnetUri
+                if (primary != null && !primaryTarget.isNullOrBlank()) {
                     val subs = (primary.subtitles + res.subtitles).distinctBy { it.url }
                     val cleanTitle = baseSeriesTitle.ifBlank { strings.playerFallbackTitle }
                     val formattedCode = "S${episode.seasonNumber.toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}"
                     onSwitched(
                         EpisodeSwitchResult(
-                            streamUrl = primary.url,
+                            streamUrl = primaryTarget,
                             title = "$cleanTitle • $formattedCode",
                             posterUrl = baseSeriesPoster,
                             backdropUrl = episode.stillUrl.ifBlank { baseSeriesBackdrop }.ifBlank { baseSeriesPoster },

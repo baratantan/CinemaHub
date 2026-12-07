@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,7 +100,9 @@ fun WatchHistoryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(watchHistory, key = { "${it.itemType}_${it.itemId}" }) { history ->
-                val remaining = formatRemainingTime(history.progressInSeconds, history.durationInSeconds)
+                val remaining = remember(history.progressInSeconds, history.durationInSeconds) {
+                    formatRemainingTime(history.progressInSeconds, history.durationInSeconds)
+                }
                 val progress = if (history.durationInSeconds > 0) {
                     (history.progressInSeconds.toFloat() / history.durationInSeconds.toFloat()).coerceIn(0.05f, 1f)
                 } else {
@@ -125,17 +128,21 @@ fun WatchHistoryScreen(
                                 .clip(RoundedCornerShape(12.dp))
                         ) {
                             val context = LocalContext.current
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(
-                                        ImageUrlUtils.upgradeThumbnailUrl(
-                                            history.backdropUrl.ifBlank { history.posterUrl }
-                                        )
-                                    )
+                            val thumbUrl = remember(history.backdropUrl, history.posterUrl) {
+                                ImageUrlUtils.upgradeThumbnailUrl(
+                                    history.backdropUrl.ifBlank { history.posterUrl }
+                                )
+                            }
+                            val thumbRequest = remember(context, thumbUrl) {
+                                ImageRequest.Builder(context)
+                                    .data(thumbUrl)
                                     .size(340, 195)
                                     .precision(Precision.INEXACT)
                                     .crossfade(true)
-                                    .build(),
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = thumbRequest,
                                 contentDescription = history.title,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,

@@ -119,7 +119,11 @@ class MovieDetailViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val enabledStreamAddonsCount: StateFlow<Int> = addonRepository.observeEnabledAddons()
-        .map { list -> list.count { "stream" in it.resources } }
+        .map { list ->
+            list.count {
+                "stream" in it.resources || StremioAddonRepository.TORRENT_SOURCE_TYPE in it.resources
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val favoriteKeys: StateFlow<Set<String>> = movieRepository.getFavorites()
@@ -147,6 +151,27 @@ class MovieDetailViewModel @Inject constructor(
     private var favoriteJob: Job? = null
     private var currentId: String = ""
     private var currentType: String = "movie"
+
+    init {
+        viewModelScope.launch {
+            addonRepository.addonRemovedEvents.collect { event ->
+                val remainingStreams = _allStreams.value.filterNot { it.addonBaseUrl in event.addonKeys }
+                _allStreams.value = remainingStreams
+                if (_selectedStream.value?.addonBaseUrl in event.addonKeys) {
+                    _selectedStream.value = remainingStreams.firstOrNull { it.isDirectPlayable }
+                        ?: remainingStreams.firstOrNull()
+                }
+                if (event.addonName.isNotBlank()) {
+                    _subtitles.value = _subtitles.value.filterNot {
+                        it.addonName.equals(event.addonName, ignoreCase = true)
+                    }
+                    if (_selectedAddonFilter.value.equals(event.addonName, ignoreCase = true)) {
+                        _selectedAddonFilter.value = STREAM_FILTER_ALL
+                    }
+                }
+            }
+        }
+    }
 
     fun loadMovie(movieId: String, type: String = "movie") {
         currentId = movieId
@@ -285,6 +310,7 @@ class MovieDetailViewModel @Inject constructor(
                 _subtitles.value = result.subtitles
                 _queriedStreamAddons.value = result.queriedStreamAddons
                 _selectedStream.value = result.streams.firstOrNull { it.isDirectPlayable }
+                    ?: result.streams.firstOrNull { it.canStreamInApp }
                     ?: result.streams.firstOrNull()
                 if (result.streams.isEmpty()) {
                     val strings = AppStrings.current()

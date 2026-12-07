@@ -16,5 +16,6 @@ data class WatchHistory(
     val lastWatchedAt: Long = System.currentTimeMillis(),
     val progressInSeconds: Int = 0,
     val durationInSeconds: Int = 0,
-    val videoUrl: String = ""
+    val videoUrl: String = "",
+    val sourceAddonUrl: String? = null
 )

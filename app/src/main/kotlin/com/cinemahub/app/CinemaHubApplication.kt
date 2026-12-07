@@ -9,7 +9,12 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.size.Precision
+import com.cinemahub.app.torrent.TorrentStreamer
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
@@ -18,6 +23,16 @@ class CinemaHubApplication : Application(), ImageLoaderFactory {
 
     @Inject
     lateinit var okHttpClient: OkHttpClient
+
+    private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        val rootCacheDir = cacheDir
+        appInitScope.launch {
+            TorrentStreamer.cleanCache(rootCacheDir)
+        }
+    }
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)

@@ -5,19 +5,24 @@ import androidx.lifecycle.viewModelScope
 import com.cinemahub.app.data.local.dao.WatchHistoryDao
 import com.cinemahub.app.domain.model.WatchHistory
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
 class WatchHistoryViewModel @Inject constructor(private val watchHistoryDao: WatchHistoryDao) : ViewModel() {
     val watchHistory: StateFlow<List<WatchHistory>> = watchHistoryDao.getWatchHistory()
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    suspend fun resumePositionMillis(itemId: String, itemType: String = MOVIE_TYPE): Long =
+    suspend fun resumePositionMillis(itemId: String, itemType: String = MOVIE_TYPE): Long = withContext(Dispatchers.IO) {
         watchHistoryDao.getHistoryByItemOnce(itemId, itemType)?.progressInSeconds?.coerceAtLeast(0)?.times(1_000L) ?: 0L
+    }
 
     fun saveProgress(
         itemId: String,
@@ -38,7 +43,7 @@ class WatchHistoryViewModel @Inject constructor(private val watchHistoryDao: Wat
         val parsedEpisode = episodeLabel.ifBlank { extractEpisodeLabel(title) }
         val cleanTitle = title.replace(EPISODE_SUFFIX_REGEX, "").trim().ifBlank { title }
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val previous = watchHistoryDao.getHistoryByItemOnce(itemId, itemType)
             val resolvedDuration = if (durationSeconds > 0) durationSeconds else previous?.durationInSeconds ?: 0
             watchHistoryDao.addHistory(

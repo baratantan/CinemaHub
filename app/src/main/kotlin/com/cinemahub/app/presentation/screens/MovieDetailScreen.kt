@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,6 +100,18 @@ import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 import java.util.Locale
+
+private val DetailBackdropScrimBrush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0f to Color(0x9907080D),
+        0.45f to Color(0x2207080D),
+        0.8f to Color(0xCC07080D),
+        1f to BackgroundPrimary
+    )
+)
+private val EpisodeThumbScrimBrush = Brush.verticalGradient(
+    listOf(Color.Transparent, Color(0x9907080D))
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -234,23 +247,27 @@ fun MovieDetailScreen(
                     contentPadding = PaddingValues(bottom = 40.dp)
                 ) {
                     // 1. Cinematic Hero Backdrop with RTL Glass Top Bar
-                    item {
+                    item(key = "detail_hero", contentType = "hero") {
+                        val heroArtUrl = remember(currentMovie.backdropUrl, currentMovie.posterUrl) {
+                            ImageUrlUtils.upgradeHeroImageUrl(
+                                currentMovie.backdropUrl.ifBlank { currentMovie.posterUrl }
+                            )
+                        }
+                        val heroRequest = remember(context, heroArtUrl) {
+                            ImageRequest.Builder(context)
+                                .data(heroArtUrl)
+                                .size(1080, 720)
+                                .precision(Precision.INEXACT)
+                                .crossfade(true)
+                                .build()
+                        }
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(320.dp)
                         ) {
                             AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(
-                                        ImageUrlUtils.upgradeHeroImageUrl(
-                                            currentMovie.backdropUrl.ifBlank { currentMovie.posterUrl }
-                                        )
-                                    )
-                                    .size(1080, 720)
-                                    .precision(Precision.INEXACT)
-                                    .crossfade(true)
-                                    .build(),
+                                model = heroRequest,
                                 contentDescription = currentMovie.title,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
@@ -259,16 +276,7 @@ fun MovieDetailScreen(
                             Box(
                                 Modifier
                                     .matchParentSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colorStops = arrayOf(
-                                                0f to Color(0x9907080D),
-                                                0.45f to Color(0x2207080D),
-                                                0.8f to Color(0xCC07080D),
-                                                1f to BackgroundPrimary
-                                            )
-                                        )
-                                    )
+                                    .background(DetailBackdropScrimBrush)
                             )
 
                             // Top Bar: Back button at Top-Right (Start in RTL), + / Addons at Top-Left (End in RTL)
@@ -321,7 +329,7 @@ fun MovieDetailScreen(
                     }
 
                     // 2. Title, Metadata Badges, Primary White Play CTA, & Overview
-                    item {
+                    item(key = "detail_info_overview", contentType = "overview") {
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -491,7 +499,7 @@ fun MovieDetailScreen(
 
                     // 3. Seasons & Episodes Section (Series & Anime)
                     if (isSeries && seasons.isNotEmpty()) {
-                        item {
+                        item(key = "detail_seasons_episodes", contentType = "seasons") {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
@@ -568,14 +576,14 @@ fun MovieDetailScreen(
 
                     // 4. Unified Cast Section (Movies, Series, Anime)
                     if (cast.isNotEmpty()) {
-                        item {
+                        item(key = "detail_cast", contentType = "cast") {
                             CastSection(cast = cast)
                         }
                     }
 
                     // 5. Unified Trailers Section (Movies, Series, Anime)
                     if (trailers.isNotEmpty()) {
-                        item {
+                        item(key = "detail_trailers", contentType = "trailers") {
                             TrailersSection(
                                 trailers = trailers,
                                 onTrailerClick = { trailer ->
@@ -586,7 +594,7 @@ fun MovieDetailScreen(
                     }
 
                     // 6. Unified Details Info Table
-                    item {
+                    item(key = "detail_info_table", contentType = "info_table") {
                         DetailsInfoTable(
                             mediaType = currentMovie.type,
                             releaseInfo = displayReleaseBadge,
@@ -602,7 +610,7 @@ fun MovieDetailScreen(
 
                     // 7. Unified Similar / Recommendations Section
                     if (recommendations.isNotEmpty()) {
-                        item {
+                        item(key = "detail_recommendations", contentType = "recommendations") {
                             RecommendationsSection(
                                 recommendations = recommendations,
                                 favoriteKeys = favoriteKeys,
@@ -612,7 +620,9 @@ fun MovieDetailScreen(
                         }
                     }
 
-                    item { Spacer(Modifier.navigationBarsPadding().height(12.dp)) }
+                    item(key = "detail_bottom_spacer", contentType = "spacer") {
+                        Spacer(Modifier.navigationBarsPadding().height(12.dp))
+                    }
                 }
             }
 
@@ -709,13 +719,19 @@ private fun EpisodeCard(
             ) {
                 if (episode.stillUrl.isNotBlank()) {
                     val epContext = LocalContext.current
-                    AsyncImage(
-                        model = ImageRequest.Builder(epContext)
-                            .data(ImageUrlUtils.upgradeThumbnailUrl(episode.stillUrl))
+                    val stillUrl = remember(episode.stillUrl) {
+                        ImageUrlUtils.upgradeThumbnailUrl(episode.stillUrl)
+                    }
+                    val stillRequest = remember(epContext, stillUrl) {
+                        ImageRequest.Builder(epContext)
+                            .data(stillUrl)
                             .size(440, 240)
                             .precision(Precision.INEXACT)
                             .crossfade(true)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = stillRequest,
                         contentDescription = episode.title,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -725,11 +741,7 @@ private fun EpisodeCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0x9907080D))
-                            )
-                        )
+                        .background(EpisodeThumbScrimBrush)
                 )
                 Surface(
                     modifier = Modifier

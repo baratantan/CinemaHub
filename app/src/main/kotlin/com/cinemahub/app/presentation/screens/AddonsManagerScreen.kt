@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -32,6 +33,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -47,6 +50,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +69,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.cinemahub.app.data.network.stremio.StremioAddonRepository
 import com.cinemahub.app.domain.model.StremioAddonEntity
+import com.cinemahub.app.presentation.viewmodel.AddonSourceType
 import com.cinemahub.app.presentation.viewmodel.AddonsViewModel
 import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.localization.directionalBackIcon
@@ -74,6 +79,7 @@ import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.BackgroundTertiary
 import com.cinemahub.app.ui.theme.ErrorColor
+import com.cinemahub.app.ui.theme.GlassBorder
 import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.SuccessColor
 import com.cinemahub.app.ui.theme.TextPrimary
@@ -83,16 +89,21 @@ import com.cinemahub.app.ui.theme.TextSecondary
 @Composable
 fun AddonsManagerScreen(
     viewModel: AddonsViewModel = hiltViewModel(),
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    onPlayMagnet: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val addons by viewModel.addons.collectAsState()
+    val selectedSourceType by viewModel.selectedSourceType.collectAsState()
     val urlInput by viewModel.urlInput.collectAsState()
     val isInstalling by viewModel.isInstalling.collectAsState()
     val refreshingBaseUrl by viewModel.refreshingBaseUrl.collectAsState()
+    val removingBaseUrl by viewModel.removingBaseUrl.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
 
+    val isTorrentMode = selectedSourceType == AddonSourceType.TORRENT
+    val isDirectMagnetInput = urlInput.trim().startsWith("magnet:", ignoreCase = true)
     val enabledCount = addons.count { it.isEnabled }
 
     Scaffold(
@@ -138,7 +149,7 @@ fun AddonsManagerScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
+            item(key = "install_card", contentType = "install_card") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = BackgroundSecondary,
@@ -151,9 +162,66 @@ fun AddonsManagerScreen(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(10.dp))
                         Text(
-                            text = strings.addonsInstallExample,
+                            text = strings.addonsSourceTypeLabel,
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            FilterChip(
+                                selected = selectedSourceType == AddonSourceType.STANDARD,
+                                onClick = { viewModel.selectSourceType(AddonSourceType.STANDARD) },
+                                label = {
+                                    Text(
+                                        text = strings.addonsStandardSourceLabel,
+                                        fontWeight = if (selectedSourceType == AddonSourceType.STANDARD) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                modifier = Modifier.testTag("source_type_standard_chip"),
+                                shape = RoundedCornerShape(50),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PrimaryRed,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = BackgroundTertiary,
+                                    labelColor = TextSecondary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    borderColor = GlassBorder,
+                                    selectedBorderColor = PrimaryRed
+                                )
+                            )
+                            FilterChip(
+                                selected = isTorrentMode,
+                                onClick = { viewModel.selectSourceType(AddonSourceType.TORRENT) },
+                                label = {
+                                    Text(
+                                        text = strings.addonsTorrentSourceLabel,
+                                        fontWeight = if (isTorrentMode) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                modifier = Modifier.testTag("source_type_torrent_chip"),
+                                shape = RoundedCornerShape(50),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AccentGold,
+                                    selectedLabelColor = Color.Black,
+                                    containerColor = BackgroundTertiary,
+                                    labelColor = TextSecondary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    borderColor = GlassBorder,
+                                    selectedBorderColor = AccentGold
+                                )
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = if (isTorrentMode) strings.addonsTorrentSourceHint else strings.addonsInstallExample,
                             color = TextSecondary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp
@@ -165,29 +233,48 @@ fun AddonsManagerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("addon_manifest_input"),
-                            label = { Text(if (strings.isRtl) "رابط manifest.json" else "manifest.json URL") },
-                            placeholder = { Text(strings.addonsInstallHint) },
+                            label = {
+                                Text(
+                                    if (isTorrentMode) {
+                                        if (strings.isRtl) "رابط إضافة تورنت أو رابط Magnet" else "Torrent add-on URL or Magnet link"
+                                    } else {
+                                        if (strings.isRtl) "رابط manifest.json" else "manifest.json URL"
+                                    }
+                                )
+                            },
+                            placeholder = {
+                                Text(if (isTorrentMode) strings.addonsMagnetDirectHint else strings.addonsInstallHint)
+                            },
                             singleLine = true,
                             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
-                                focusedBorderColor = PrimaryRed,
+                                focusedBorderColor = if (isTorrentMode) AccentGold else PrimaryRed,
                                 unfocusedBorderColor = BackgroundTertiary,
-                                focusedLabelColor = PrimaryRed,
+                                focusedLabelColor = if (isTorrentMode) AccentGold else PrimaryRed,
                                 unfocusedLabelColor = TextSecondary,
-                                cursorColor = PrimaryRed
+                                cursorColor = if (isTorrentMode) AccentGold else PrimaryRed
                             )
                         )
                         Spacer(Modifier.height(10.dp))
                         Button(
-                            onClick = { viewModel.installAddon() },
+                            onClick = {
+                                if (isDirectMagnetInput) {
+                                    onPlayMagnet(urlInput.trim())
+                                } else {
+                                    viewModel.installAddon()
+                                }
+                            },
                             enabled = !isInstalling,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("install_addon_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isDirectMagnetInput) Color.White else PrimaryRed,
+                                contentColor = if (isDirectMagnetInput) Color.Black else Color.White
+                            ),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             if (isInstalling) {
@@ -198,6 +285,10 @@ fun AddonsManagerScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(strings.loading, color = Color.White)
+                            } else if (isDirectMagnetInput) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.Black)
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.watchNow, color = Color.Black, fontWeight = FontWeight.ExtraBold)
                             } else {
                                 Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White)
                                 Spacer(Modifier.width(6.dp))
@@ -265,7 +356,7 @@ fun AddonsManagerScreen(
                 }
             }
 
-            item {
+            item(key = "installed_header", contentType = "header") {
                 Text(
                     text = "${strings.addonsInstalledTitle} (${addons.size})",
                     color = TextPrimary,
@@ -276,7 +367,7 @@ fun AddonsManagerScreen(
             }
 
             if (addons.isEmpty()) {
-                item {
+                item(key = "addons_empty", contentType = "empty") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = BackgroundSecondary,
@@ -309,10 +400,11 @@ fun AddonsManagerScreen(
                     }
                 }
             } else {
-                items(addons, key = { it.baseUrl }) { addon ->
+                items(addons, key = { it.baseUrl }, contentType = { "addon_card" }) { addon ->
                     AddonItemCard(
                         addon = addon,
                         isRefreshing = refreshingBaseUrl == addon.baseUrl,
+                        isRemoving = removingBaseUrl == addon.baseUrl,
                         onToggle = { enabled -> viewModel.toggleAddon(addon.baseUrl, enabled) },
                         onRefresh = { viewModel.refreshAddon(addon.baseUrl) },
                         onDelete = { viewModel.removeAddon(addon.baseUrl) }
@@ -320,7 +412,7 @@ fun AddonsManagerScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(24.dp)) }
+            item(key = "addons_bottom_spacer", contentType = "spacer") { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
@@ -330,6 +422,7 @@ fun AddonsManagerScreen(
 private fun AddonItemCard(
     addon: StremioAddonEntity,
     isRefreshing: Boolean,
+    isRemoving: Boolean,
     onToggle: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onDelete: () -> Unit
@@ -357,13 +450,16 @@ private fun AddonItemCard(
                 ) {
                     if (!addon.logoUrl.isNullOrBlank()) {
                         val context = LocalContext.current
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
+                        val logoRequest = remember(context, addon.logoUrl) {
+                            ImageRequest.Builder(context)
                                 .data(addon.logoUrl)
                                 .size(128, 128)
                                 .precision(Precision.INEXACT)
                                 .crossfade(true)
-                                .build(),
+                                .build()
+                        }
+                        AsyncImage(
+                            model = logoRequest,
                             contentDescription = addon.name,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
@@ -467,11 +563,16 @@ private fun AddonItemCard(
                     }
                 }
                 addon.types.forEach { type ->
-                    Surface(color = BackgroundTertiary, shape = RoundedCornerShape(8.dp)) {
+                    val isTorrentType = type.equals(StremioAddonRepository.TORRENT_SOURCE_TYPE, ignoreCase = true)
+                    Surface(
+                        color = if (isTorrentType) AccentGold.copy(alpha = 0.22f) else BackgroundTertiary,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
                         Text(
-                            text = type,
-                            color = TextSecondary,
+                            text = if (isTorrentType) strings.addonsTorrentSourceLabel else type,
+                            color = if (isTorrentType) AccentGold else TextSecondary,
                             fontSize = 11.sp,
+                            fontWeight = if (isTorrentType) FontWeight.Bold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -486,7 +587,7 @@ private fun AddonItemCard(
             ) {
                 IconButton(
                     onClick = onRefresh,
-                    enabled = !isRefreshing,
+                    enabled = !isRefreshing && !isRemoving,
                     modifier = Modifier.testTag("addon_refresh_${addon.addonId}")
                 ) {
                     if (isRefreshing) {
@@ -505,15 +606,24 @@ private fun AddonItemCard(
                 }
                 IconButton(
                     onClick = onDelete,
+                    enabled = !isRemoving,
                     modifier = Modifier
                         .clip(CircleShape)
                         .testTag("addon_delete_${addon.addonId}")
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = strings.addonsDeleteDesc,
-                        tint = ErrorColor
-                    )
+                    if (isRemoving) {
+                        CircularProgressIndicator(
+                            color = ErrorColor,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = strings.addonsDeleteDesc,
+                            tint = ErrorColor
+                        )
+                    }
                 }
             }
         }

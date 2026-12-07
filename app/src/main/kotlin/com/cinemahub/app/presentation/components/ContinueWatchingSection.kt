@@ -28,6 +28,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,15 +82,39 @@ fun ContinueWatchingSection(
     }
 }
 
+private val ContinueCardShape = RoundedCornerShape(18.dp)
+private val ContinueBadgeShape = RoundedCornerShape(50)
+private val ContinueEpisodeShape = RoundedCornerShape(6.dp)
+private val ContinueScrimBrush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0.0f to Color(0x9907080D),
+        0.35f to Color(0x1A07080D),
+        0.65f to Color(0x8007080D),
+        1.0f to Color(0xF207080D)
+    )
+)
+
 @Composable
 private fun ContinueWatchingCard(
     item: WatchHistory,
     onClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val shape = RoundedCornerShape(18.dp)
-    val imageModel = item.backdropUrl.ifBlank { item.posterUrl }
-    val remainingBadge = strings.formatContinueRemaining(item.progressInSeconds, item.durationInSeconds)
+    val context = LocalContext.current
+    val imageModel = remember(item.backdropUrl, item.posterUrl) {
+        ImageUrlUtils.upgradeThumbnailUrl(item.backdropUrl.ifBlank { item.posterUrl })
+    }
+    val imageRequest = remember(context, imageModel) {
+        ImageRequest.Builder(context)
+            .data(imageModel)
+            .size(640, 360)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
+    }
+    val remainingBadge = remember(item.progressInSeconds, item.durationInSeconds, strings) {
+        strings.formatContinueRemaining(item.progressInSeconds, item.durationInSeconds)
+    }
     val progressFraction = if (item.durationInSeconds > 0) {
         (item.progressInSeconds.toFloat() / item.durationInSeconds.toFloat()).coerceIn(0.06f, 1f)
     } else {
@@ -100,23 +125,17 @@ private fun ContinueWatchingCard(
         modifier = Modifier
             .width(276.dp)
             .aspectRatio(16f / 9f)
-            .clip(shape)
+            .clip(ContinueCardShape)
             .clickable(onClick = onClick)
             .testTag("continue_card_${item.itemId}"),
-        shape = shape,
+        shape = ContinueCardShape,
         color = BackgroundSecondary,
         border = BorderStroke(1.dp, GlassBorder),
         shadowElevation = 8.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val context = LocalContext.current
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(ImageUrlUtils.upgradeThumbnailUrl(imageModel))
-                    .size(640, 360)
-                    .precision(Precision.INEXACT)
-                    .crossfade(true)
-                    .build(),
+                model = imageRequest,
                 contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -127,16 +146,7 @@ private fun ContinueWatchingCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color(0x9907080D),
-                                0.35f to Color(0x1A07080D),
-                                0.65f to Color(0x8007080D),
-                                1.0f to Color(0xF207080D)
-                            )
-                        )
-                    )
+                    .background(ContinueScrimBrush)
             )
 
             // Top remaining-time badge
@@ -145,7 +155,7 @@ private fun ContinueWatchingCard(
                     .align(Alignment.TopStart)
                     .padding(10.dp),
                 color = Color(0xB30B0D14),
-                shape = RoundedCornerShape(50),
+                shape = ContinueBadgeShape,
                 border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f))
             ) {
                 Row(
@@ -212,7 +222,7 @@ private fun ContinueWatchingCard(
                     if (item.episodeLabel.isNotBlank()) {
                         Surface(
                             color = PrimaryRed.copy(alpha = 0.25f),
-                            shape = RoundedCornerShape(6.dp),
+                            shape = ContinueEpisodeShape,
                             border = BorderStroke(0.75.dp, PrimaryRed.copy(alpha = 0.55f))
                         ) {
                             Text(

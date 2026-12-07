@@ -2,6 +2,7 @@ package com.cinemahub.app.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cinemahub.app.data.network.stremio.StremioAddonRepository
 import com.cinemahub.app.data.repository.MovieRepositoryImpl
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.ui.localization.AppStrings
@@ -20,7 +21,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ExploreGridViewModel @Inject constructor(
-    private val movieRepository: MovieRepositoryImpl
+    private val movieRepository: MovieRepositoryImpl,
+    private val addonRepository: StremioAddonRepository
 ) : ViewModel() {
 
     private val _items = MutableStateFlow<List<Movie>>(emptyList())
@@ -53,6 +55,14 @@ class ExploreGridViewModel @Inject constructor(
     private var currentPage: Int = 1
     private var loadJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            addonRepository.addonRemovedEvents.collect { event ->
+                _items.value = _items.value.filterNot { it.sourceAddonUrl in event.addonKeys }
+            }
+        }
+    }
+
     fun initialize(mode: String, categoryName: String = "") {
         if (currentMode == mode && currentCategory == categoryName && _items.value.isNotEmpty()) {
             return
@@ -83,6 +93,7 @@ class ExploreGridViewModel @Inject constructor(
     private fun loadFirstPage() {
         loadJob?.cancel()
         currentPage = 1
+        _items.value = emptyList()
         _hasMore.value = true
         _errorMessage.value = null
 
@@ -101,7 +112,6 @@ class ExploreGridViewModel @Inject constructor(
                 )
                 _items.value = res.items
                 _hasMore.value = res.hasMore
-                currentPage = 1
                 if (res.items.isEmpty()) {
                     _errorMessage.value = AppStrings.current().gridEmptyDefault
                 }
@@ -142,7 +152,7 @@ class ExploreGridViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // Keep existing items; allow retry on next scroll
+                // Keep already loaded items intact when pagination fails
             } finally {
                 _isLoadingMore.value = false
             }

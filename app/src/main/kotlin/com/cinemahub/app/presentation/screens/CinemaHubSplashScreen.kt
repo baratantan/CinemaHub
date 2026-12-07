@@ -46,8 +46,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -99,9 +100,30 @@ private data class FilmGrainDot(
     val alpha: Float
 )
 
+private val SplashDimBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xD406070B),
+        Color(0xBF06070B),
+        Color(0xE006070B)
+    )
+)
+
+private val SplashEmblemShape = RoundedCornerShape(30.dp)
+private val SplashEmblemBorderBrush = Brush.linearGradient(
+    colors = listOf(
+        AccentGold.copy(alpha = 0.92f),
+        PrimaryRed.copy(alpha = 0.85f),
+        Color.White.copy(alpha = 0.28f)
+    )
+)
+private val SplashWordmarkBrush = Brush.linearGradient(
+    colors = listOf(Color.White, Color(0xFFFFE6A7), AccentGold)
+)
+private val SplashPosterTileShape = RoundedCornerShape(12.dp)
+
 /**
  * Luxury animated splash screen built entirely with Jetpack Compose & Canvas:
- * 1. Tilted (-12°) infinite parallax movie poster wall in opposing directions + dark blur/overlay.
+ * 1. Tilted (-12°) infinite parallax movie poster wall in opposing directions + dim scrim.
  * 2. Pulsing cinematic projector cone + radial ruby-gold spotlight & lens flare.
  * 3. Subtle film grain texture + deep vignette + scaled CineStream emblem & tagline.
  */
@@ -111,11 +133,11 @@ fun CinemaHubSplashScreen(
     onFinished: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val logoScale = remember { Animatable(0.70f) }
+    val logoScale = remember { Animatable(0.75f) }
     val contentAlpha = remember { Animatable(0f) }
     val grainDots = remember {
         val rng = Random(2026)
-        List(160) {
+        List(120) {
             FilmGrainDot(
                 xFraction = rng.nextFloat(),
                 yFraction = rng.nextFloat(),
@@ -129,7 +151,7 @@ fun CinemaHubSplashScreen(
         launch {
             contentAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
             )
         }
         launch {
@@ -137,18 +159,18 @@ fun CinemaHubSplashScreen(
                 targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessLow
+                    stiffness = Spring.StiffnessMediumLow
                 )
             )
         }
-        delay(2_100L)
+        delay(680L)
         onFinished()
     }
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(240)),
-        exit = fadeOut(tween(450))
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+        exit = fadeOut(tween(260))
     ) {
         val infiniteTransition = rememberInfiniteTransition(label = "splashMotion")
         val scrollProgress by infiniteTransition.animateFloat(
@@ -173,28 +195,25 @@ fun CinemaHubSplashScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF06070B)),
+                .background(Color(0xFF06070B))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onFinished
+                ),
             contentAlignment = Alignment.Center
         ) {
             // 1. Tilted (-12°) Animated Movie Poster Wall with opposing infinite parallax rows
             TiltedPosterWallBackground(
-                scrollProgress = scrollProgress,
+                scrollProgressProvider = { scrollProgress },
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Dark blur-style dim layer so the poster wall stays atmospheric without distracting
+            // Dark scrim layer so the poster wall stays atmospheric without distracting
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xCC06070B),
-                                Color(0xB306070B),
-                                Color(0xD906070B)
-                            )
-                        )
-                    )
+                    .background(SplashDimBrush)
             )
 
             // 2. Cinematic Projector Beam, Ruby-Gold Radial Spotlight & Lens Flare
@@ -291,22 +310,15 @@ fun CinemaHubSplashScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                val iconShape = RoundedCornerShape(30.dp)
                 Box(
                     modifier = Modifier
                         .size(118.dp)
                         .scale(logoScale.value)
-                        .clip(iconShape)
+                        .clip(SplashEmblemShape)
                         .border(
                             width = 1.6.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    AccentGold.copy(alpha = 0.92f),
-                                    PrimaryRed.copy(alpha = 0.85f),
-                                    Color.White.copy(alpha = 0.28f)
-                                )
-                            ),
-                            shape = iconShape
+                            brush = SplashEmblemBorderBrush,
+                            shape = SplashEmblemShape
                         )
                         .background(Color(0xFF090C15)),
                     contentAlignment = Alignment.Center
@@ -324,9 +336,7 @@ fun CinemaHubSplashScreen(
                 Text(
                     text = strings.appName,
                     style = TextStyle(
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color.White, Color(0xFFFFE6A7), AccentGold)
-                        ),
+                        brush = SplashWordmarkBrush,
                         fontSize = 36.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.9.sp
@@ -367,19 +377,25 @@ fun CinemaHubSplashScreen(
 
 @Composable
 private fun TiltedPosterWallBackground(
-    scrollProgress: Float,
+    scrollProgressProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val cardWidth = 96.dp
     val cardHeight = 142.dp
     val cardSpacing = 10.dp
     val density = LocalDensity.current
-    val cycleDistancePx = with(density) { ((cardWidth + cardSpacing) * 5).toPx() }
+    val cycleDistancePx = remember(density) { with(density) { ((cardWidth + cardSpacing) * 5).toPx() } }
+    val allRows = remember {
+        List(5) { rowIndex ->
+            val startOffset = (rowIndex * 2) % splashPosterCatalog.size
+            List(15) { idx ->
+                splashPosterCatalog[(startOffset + (idx % 5)) % splashPosterCatalog.size]
+            }
+        }
+    }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .blur(2.dp),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -393,19 +409,14 @@ private fun TiltedPosterWallBackground(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            for (rowIndex in 0 until 5) {
+            allRows.forEachIndexed { rowIndex, rowPosters ->
                 val direction = if (rowIndex % 2 == 0) -1f else 1f
-                val rowShiftPx = direction * ((scrollProgress * cycleDistancePx) % cycleDistancePx)
-                val startOffset = (rowIndex * 2) % splashPosterCatalog.size
-                // Repeat the 5-poster slice 3x across 15 tiles so wrapping at cycleDistancePx is seamless
-                val rowPosters = List(15) { idx ->
-                    splashPosterCatalog[(startOffset + (idx % 5)) % splashPosterCatalog.size]
-                }
-
                 Row(
                     modifier = Modifier
                         .wrapContentWidth(unbounded = true)
-                        .graphicsLayer { translationX = rowShiftPx },
+                        .graphicsLayer {
+                            translationX = direction * ((scrollProgressProvider() * cycleDistancePx) % cycleDistancePx)
+                        },
                     horizontalArrangement = Arrangement.spacedBy(cardSpacing)
                 ) {
                     rowPosters.forEach { poster ->
@@ -427,16 +438,14 @@ private fun ProceduralPosterTile(
     theme: PosterCardTheme,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val backgroundBrush = remember(theme.topColor, theme.bottomColor) {
+        Brush.linearGradient(colors = listOf(theme.topColor, theme.bottomColor))
+    }
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(theme.topColor, theme.bottomColor)
-                )
-            )
-            .border(0.75.dp, Color.White.copy(alpha = 0.14f), shape)
+            .clip(SplashPosterTileShape)
+            .background(backgroundBrush)
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), SplashPosterTileShape)
             .padding(8.dp)
     ) {
         // Subtle stylized cinema artwork geometry

@@ -18,7 +18,8 @@ data class PlaybackPayload(
     val imdbId: String? = null,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
-    val channelId: String? = null
+    val channelId: String? = null,
+    val addonBaseUrl: String? = null
 )
 
 data class StreamsLaunchPayload(
@@ -31,7 +32,8 @@ data class StreamsLaunchPayload(
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
     val episodeLabel: String = "",
-    val liveChannel: LiveChannel? = null
+    val liveChannel: LiveChannel? = null,
+    val addonBaseUrl: String? = null
 ) {
     val isLiveChannel: Boolean
         get() = liveChannel != null || itemType.equals("tv", ignoreCase = true)
@@ -58,6 +60,29 @@ object PlaybackSessionCache {
     }
 
     fun get(streamUrl: String): PlaybackPayload? = payloads[streamUrl]
+
+    fun purgeAddon(addonKeys: Set<String>, channelIds: Set<String> = emptySet()) {
+        if (addonKeys.isEmpty() && channelIds.isEmpty()) return
+        synchronized(payloads) {
+            val iterator = payloads.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val payload = entry.value
+                val matchesAddon = payload.addonBaseUrl in addonKeys ||
+                    (payload.channelId != null && payload.channelId in channelIds) ||
+                    addonKeys.any { key -> payload.streamUrl.startsWith(key, ignoreCase = true) }
+                if (matchesAddon) {
+                    iterator.remove()
+                } else if (payload.fallbackStreams.any { it.addonBaseUrl in addonKeys }) {
+                    entry.setValue(
+                        payload.copy(
+                            fallbackStreams = payload.fallbackStreams.filterNot { it.addonBaseUrl in addonKeys }
+                        )
+                    )
+                }
+            }
+        }
+    }
 }
 
 object StreamsSessionCache {
@@ -70,4 +95,20 @@ object StreamsSessionCache {
     }
 
     fun get(key: String): StreamsLaunchPayload? = payloads[key]
+
+    fun purgeAddon(addonKeys: Set<String>, channelIds: Set<String> = emptySet()) {
+        if (addonKeys.isEmpty() && channelIds.isEmpty()) return
+        synchronized(payloads) {
+            val iterator = payloads.entries.iterator()
+            while (iterator.hasNext()) {
+                val payload = iterator.next().value
+                val matchesAddon = payload.addonBaseUrl in addonKeys ||
+                    payload.liveChannel?.addonBaseUrl in addonKeys ||
+                    (payload.liveChannel?.id != null && payload.liveChannel.id in channelIds)
+                if (matchesAddon) {
+                    iterator.remove()
+                }
+            }
+        }
+    }
 }

@@ -711,6 +711,67 @@ sealed class AppStrings {
             "Add a Stremio add-on supporting the stream resource in the Add-ons Manager to fetch servers and qualities automatically."
         }
 
+    val torrentNotificationChannelName: String
+        get() = if (isRtl) "بث التورنت" else "Torrent Streaming"
+
+    val torrentPreparingNotificationText: String
+        get() = if (isRtl) "جارٍ تجهيز البث" else "Preparing stream"
+
+    val torrentPreparingTitle: String
+        get() = if (isRtl) "جارٍ تجهيز بث التورنت..." else "Preparing torrent stream..."
+
+    val torrentFetchingMetadataStep: String
+        get() = if (isRtl) "جاري جلب بيانات الملف وتجهيز القطع المتسلسلة..." else "Fetching magnet metadata and buffering sequential pieces..."
+
+    val torrentWifiOnlyBlockedError: String
+        get() = if (isRtl) {
+            "تم حظر بث التورنت لأن خيار \"التحميل على الواي فاي فقط\" مفعّل وأنت تستخدم بيانات الهاتف. اتصل بشبكة Wi-Fi أو عطّل الخيار من الإعدادات."
+        } else {
+            "Torrent streaming is blocked because \"Download on Wi-Fi only\" is enabled while on mobile data. Connect to Wi-Fi or disable this setting."
+        }
+
+    val torrentMetadataFailedError: String
+        get() = if (isRtl) {
+            "تعذر جلب بيانات التورنت من الشبكة. تأكد من صحة رابط Magnet أو توفر مصادر (Seeds)."
+        } else {
+            "Failed to fetch torrent metadata. Verify the magnet link or peer availability."
+        }
+
+    val torrentTimeoutError: String
+        get() = if (isRtl) {
+            "انتهت مهلة تجهيز بث التورنت دون استجابة كافية من المصادر (Peers)."
+        } else {
+            "Timed out preparing torrent stream due to insufficient peers."
+        }
+
+    val addonsSourceTypeLabel: String
+        get() = if (isRtl) "نوع المصدر" else "Source Type"
+
+    val addonsStandardSourceLabel: String
+        get() = if (isRtl) "قياسي (Stremio)" else "Standard (Stremio)"
+
+    val addonsTorrentSourceLabel: String
+        get() = if (isRtl) "تورنت" else "Torrent"
+
+    val addonsTorrentSourceHint: String
+        get() = if (isRtl) {
+            "أدخل رابط إضافة تورنت (manifest.json / stremio://) لتصنيفها كمصدر تورنت، أو الصق رابط magnet:? لتشغيله مباشرة داخل التطبيق."
+        } else {
+            "Enter a torrent add-on manifest URL to tag it as Torrent, or paste a direct magnet:? link to stream in-app."
+        }
+
+    val addonsMagnetDirectHint: String
+        get() = "https://...manifest.json or magnet:?xt=urn:btih:..."
+
+    fun formatTorrentProgress(percent: Float): String {
+        val clamped = percent.coerceIn(0f, 100f)
+        return if (isRtl) {
+            "تقدم التحميل المؤقت: ${String.format(java.util.Locale.US, "%.1f", clamped)}%"
+        } else {
+            "Buffer progress: ${String.format(java.util.Locale.US, "%.1f", clamped)}%"
+        }
+    }
+
     companion object {
         fun forLanguage(language: AppLanguage): AppStrings =
             if (language == AppLanguage.EN) EnglishStrings else ArabicStrings
@@ -842,8 +903,8 @@ data object ArabicStrings : AppStrings() {
     override val settingsPreferencesSection = "التفضيلات"
     override val settingsNotificationsTitle = "التنبيهات"
     override val settingsNotificationsDesc = "التنبيهات عند توفر محتوى جديد"
-    override val settingsWifiOnlyTitle = "التنزيل عبر Wi-Fi فقط"
-    override val settingsWifiOnlyDesc = "حفظ بيانات الهاتف عند التنزيل"
+    override val settingsWifiOnlyTitle = "التحميل على الواي فاي فقط"
+    override val settingsWifiOnlyDesc = "منع بث وتحميل التورنت عند استخدام بيانات الهاتف"
     override val addonsTitle = "مدير إضافات Stremio"
     override val addonsSubtitle = "إدارة إضافات الكتالوج والبث المباشر والترجمة"
     override val addonsInstallCardTitle = "تثبيت إضافة جديدة (Manifest URL)"
@@ -1101,8 +1162,8 @@ data object EnglishStrings : AppStrings() {
     override val settingsPreferencesSection = "Preferences"
     override val settingsNotificationsTitle = "Notifications"
     override val settingsNotificationsDesc = "Get notified when new content is available"
-    override val settingsWifiOnlyTitle = "Download over Wi-Fi only"
-    override val settingsWifiOnlyDesc = "Save mobile data while downloading"
+    override val settingsWifiOnlyTitle = "Download on Wi-Fi only"
+    override val settingsWifiOnlyDesc = "Block torrent streaming and downloads on mobile data"
     override val addonsTitle = "Stremio Add-ons Manager"
     override val addonsSubtitle = "Manage catalog, Live TV, and subtitle add-ons"
     override val addonsInstallCardTitle = "Install New Add-on (Manifest URL)"

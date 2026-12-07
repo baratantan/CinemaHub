@@ -82,6 +82,17 @@ import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 
+private val PlayerBackdropScrimBrush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0f to Color(0xBD07080D),
+        0.5f to Color(0x9E07080D),
+        1f to Color(0xEB07080D)
+    )
+)
+private val DrawerChannelLogoBrush = Brush.radialGradient(
+    listOf(BackgroundTertiary, BackgroundPrimary)
+)
+
 @Composable
 fun PlayerLoadingBackdrop(
     visible: Boolean,
@@ -98,23 +109,39 @@ fun PlayerLoadingBackdrop(
     ) {
         val strings = LocalAppStrings.current
         val fullBgArt = backdropUrl.ifBlank { posterUrl }
-        val centerCardArt = if (isLiveMode) posterUrl.ifBlank { backdropUrl } else posterUrl.ifBlank { backdropUrl }
+        val centerCardArt = posterUrl.ifBlank { backdropUrl }
 
         val context = LocalContext.current
+        val bgRequest = remember(context, fullBgArt) {
+            if (fullBgArt.isBlank()) null
+            else ImageRequest.Builder(context)
+                .data(ImageUrlUtils.upgradeHeroImageUrl(fullBgArt))
+                .size(1080, 1920)
+                .precision(Precision.INEXACT)
+                .crossfade(true)
+                .build()
+        }
+        val centerRequest = remember(context, centerCardArt, isLiveMode) {
+            if (centerCardArt.isBlank()) null
+            else {
+                val centerArtUrl = if (isLiveMode) centerCardArt else ImageUrlUtils.upgradePosterCardUrl(centerCardArt)
+                ImageRequest.Builder(context)
+                    .data(centerArtUrl)
+                    .size(320, 440)
+                    .precision(Precision.INEXACT)
+                    .crossfade(true)
+                    .build()
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(BackgroundPrimary)
                 .testTag("player_loading_backdrop")
         ) {
-            if (fullBgArt.isNotBlank()) {
+            if (bgRequest != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(ImageUrlUtils.upgradeHeroImageUrl(fullBgArt))
-                        .size(1080, 1920)
-                        .precision(Precision.INEXACT)
-                        .crossfade(true)
-                        .build(),
+                    model = bgRequest,
                     contentDescription = title,
                     modifier = Modifier
                         .fillMaxSize()
@@ -127,15 +154,7 @@ fun PlayerLoadingBackdrop(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to Color(0xBD07080D),
-                                0.5f to Color(0x9E07080D),
-                                1f to Color(0xEB07080D)
-                            )
-                        )
-                    )
+                    .background(PlayerBackdropScrimBrush)
             )
 
             Column(
@@ -145,7 +164,7 @@ fun PlayerLoadingBackdrop(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                if (centerCardArt.isNotBlank()) {
+                if (centerRequest != null) {
                     Surface(
                         modifier = Modifier.size(
                             width = if (isLiveMode) 112.dp else 102.dp,
@@ -155,14 +174,8 @@ fun PlayerLoadingBackdrop(
                         color = Color(0xAA0C101B),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
                     ) {
-                        val centerArtUrl = if (isLiveMode) centerCardArt else ImageUrlUtils.upgradePosterCardUrl(centerCardArt)
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(centerArtUrl)
-                                .size(320, 440)
-                                .precision(Precision.INEXACT)
-                                .crossfade(true)
-                                .build(),
+                            model = centerRequest,
                             contentDescription = title,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -441,13 +454,16 @@ fun EpisodesPlayerDrawer(
                                                     val episodeThumbUrl = ep.stillUrl.trim().ifBlank { fallbackArtworkUrl }
                                                     if (episodeThumbUrl.isNotBlank()) {
                                                         val context = LocalContext.current
-                                                        AsyncImage(
-                                                            model = ImageRequest.Builder(context)
+                                                        val epThumbRequest = remember(context, episodeThumbUrl) {
+                                                            ImageRequest.Builder(context)
                                                                 .data(ImageUrlUtils.upgradeThumbnailUrl(episodeThumbUrl))
                                                                 .size(280, 170)
                                                                 .precision(Precision.INEXACT)
                                                                 .crossfade(true)
-                                                                .build(),
+                                                                .build()
+                                                        }
+                                                        AsyncImage(
+                                                            model = epThumbRequest,
                                                             contentDescription = ep.title.ifBlank { strings.formatEpisodeBadge(ep.episodeNumber) },
                                                             modifier = Modifier.fillMaxSize(),
                                                             contentScale = ContentScale.Crop,
@@ -748,22 +764,21 @@ fun ChannelsPlayerDrawer(
                                                     modifier = Modifier
                                                         .size(width = 58.dp, height = 42.dp)
                                                         .clip(RoundedCornerShape(10.dp))
-                                                        .background(
-                                                            Brush.radialGradient(
-                                                                listOf(BackgroundTertiary, BackgroundPrimary)
-                                                            )
-                                                        ),
+                                                        .background(DrawerChannelLogoBrush),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     if (ch.logoUrl.isNotBlank()) {
                                                         val context = LocalContext.current
-                                                        AsyncImage(
-                                                            model = ImageRequest.Builder(context)
+                                                        val logoRequest = remember(context, ch.logoUrl) {
+                                                            ImageRequest.Builder(context)
                                                                 .data(ch.logoUrl)
                                                                 .size(160, 120)
                                                                 .precision(Precision.INEXACT)
                                                                 .crossfade(true)
-                                                                .build(),
+                                                                .build()
+                                                        }
+                                                        AsyncImage(
+                                                            model = logoRequest,
                                                             contentDescription = ch.name,
                                                             modifier = Modifier
                                                                 .fillMaxSize()

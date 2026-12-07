@@ -62,7 +62,11 @@ class StreamsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val enabledStreamAddonsCount: StateFlow<Int> = addonRepository.observeEnabledAddons()
-        .map { list -> list.count { "stream" in it.resources } }
+        .map { list ->
+            list.count {
+                "stream" in it.resources || StremioAddonRepository.TORRENT_SOURCE_TYPE in it.resources
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _isLoading = MutableStateFlow(false)
@@ -76,6 +80,22 @@ class StreamsViewModel @Inject constructor(
 
     private var currentPayload: StreamsLaunchPayload? = null
     private var fetchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            addonRepository.addonRemovedEvents.collect { event ->
+                _allStreams.value = _allStreams.value.filterNot { it.addonBaseUrl in event.addonKeys }
+                if (event.addonName.isNotBlank()) {
+                    _subtitles.value = _subtitles.value.filterNot {
+                        it.addonName.equals(event.addonName, ignoreCase = true)
+                    }
+                    if (_selectedAddon.value.equals(event.addonName, ignoreCase = true)) {
+                        _selectedAddon.value = STREAM_FILTER_ALL
+                    }
+                }
+            }
+        }
+    }
 
     fun loadStreams(payload: StreamsLaunchPayload, forceReload: Boolean = false) {
         if (!forceReload && currentPayload == payload && (_allStreams.value.isNotEmpty() || _isLoading.value)) {

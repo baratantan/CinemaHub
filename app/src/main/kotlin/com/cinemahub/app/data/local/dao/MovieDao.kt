@@ -15,4 +15,6 @@ interface MovieDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMovie(movie: Movie)
     @Update suspend fun updateMovie(movie: Movie)
     @Query("SELECT * FROM movies WHERE title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE") fun searchMovies(query: String): Flow<List<Movie>>
+    @Query("DELETE FROM movies WHERE sourceAddonUrl IN (:addonKeys) OR (:baseUrlPrefix != '' AND videoUrl IS NOT NULL AND videoUrl LIKE :baseUrlPrefix || '%')")
+    suspend fun deleteByAddon(addonKeys: List<String>, baseUrlPrefix: String)
 }

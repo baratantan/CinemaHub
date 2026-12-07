@@ -5,22 +5,27 @@ import androidx.lifecycle.viewModelScope
 import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.LiveChannel
 import com.cinemahub.app.data.network.stremio.StremioAddonRepository
+import com.cinemahub.app.data.repository.CatalogFetchResult
 import com.cinemahub.app.data.repository.MovieRepositoryImpl
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.ui.localization.AppStrings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 enum class HomeSortOption(
@@ -78,7 +83,7 @@ class HomeViewModel @Inject constructor(
     private val _selectedSortOption = MutableStateFlow(HomeSortOption.MOST_POPULAR)
     val selectedSortOption: StateFlow<HomeSortOption> = _selectedSortOption.asStateFlow()
 
-    private val _isLoading = MutableStateFlow(false)
+    private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     private val _isCategoryLoading = MutableStateFlow(false)
@@ -87,6 +92,7 @@ class HomeViewModel @Inject constructor(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    // Live TV inline state
     private val _liveChannels = MutableStateFlow<List<LiveChannel>>(emptyList())
     val liveChannels: StateFlow<List<LiveChannel>> = _liveChannels.asStateFlow()
 
@@ -118,20 +124,40 @@ class HomeViewModel @Inject constructor(
         .map { list -> list.map { "${it.itemType}:${it.id}" }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    private var refreshJob: Job? = null
-    private var categoryJob: Job? = null
+    private var catalogJob: Job? = null
     private var liveCatalogJob: Job? = null
     private var liveStreamJob: Job? = null
 
     init {
         refreshMovies()
-        refreshLiveChannels()
+        refreshLiveChannels(forceRefresh = false)
         viewModelScope.launch {
             addonRepository.observeEnabledAddons()
                 .drop(1)
                 .collect {
                     refreshLiveChannels(forceRefresh = false)
                 }
+        }
+        viewModelScope.launch {
+            addonRepository.addonRemovedEvents.collect { event ->
+                val keys = event.addonKeys
+                _heroMovies.value = _heroMovies.value.filterNot { it.sourceAddonUrl in keys }
+                _trendingMovies.value = _trendingMovies.value.filterNot { it.sourceAddonUrl in keys }
+                _popularMovies.value = _popularMovies.value.filterNot { it.sourceAddonUrl in keys }
+                _latestSeries.value = _latestSeries.value.filterNot { it.sourceAddonUrl in keys }
+                _popularSeries.value = _popularSeries.value.filterNot { it.sourceAddonUrl in keys }
+                _topRated.value = _topRated.value.filterNot { it.sourceAddonUrl in keys }
+                _anime.value = _anime.value.filterNot { it.sourceAddonUrl in keys }
+
+                val remainingChannels = _liveChannels.value.filterNot { it.addonBaseUrl in keys }
+                _liveChannels.value = remainingChannels
+                _liveGenres.value = remainingChannels.flatMap { it.genres }.distinct()
+                if (_resolvingChannelId.value?.startsWith("${event.baseUrl}:") == true) {
+                    _resolvingChannelId.value = null
+                }
+                refreshMovies()
+                refreshLiveChannels(forceRefresh = true)
+            }
         }
     }
 
@@ -157,39 +183,43 @@ class HomeViewModel @Inject constructor(
             refreshLiveChannels(forceRefresh = true)
             return
         }
-        if (cat != "all" ||
+        val hasCustomFilters = cat != "all" ||
             _selectedTypeFilter.value != HomeTypeFilter.ALL ||
             _selectedSortOption.value != HomeSortOption.MOST_POPULAR
-        ) {
+        if (hasCustomFilters) {
             loadFilteredCatalog()
             return
         }
-        refreshJob?.cancel()
-        refreshJob = viewModelScope.launch {
-            _isLoading.value = true
-            _errorMessage.value = null
-            try {
-                movieRepository.getAllMovies().collect { movies ->
-                    if (movies.isNotEmpty()) {
-                        updateCatalogLists(movies, updateHero = true)
+
+        catalogJob?.cancel()
+        catalogJob = viewModelScope.launch {
+            movieRepository.getAllMovies()
+                .onStart {
+                    _isLoading.value = _heroMovies.value.isEmpty()
+                    _errorMessage.value = null
+                }
+                .catch { error ->
+                    _isLoading.value = false
+                    _errorMessage.value = error.message ?: AppStrings.current().homeLoadErrorTitle
+                }
+                .collect { items ->
+                    _displayedCategory.value = "all"
+                    updateCatalogLists(items)
+                    _isLoading.value = false
+                    _errorMessage.value = if (items.isEmpty()) {
+                        AppStrings.current().homeEmptyTitle
+                    } else {
+                        null
                     }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                _errorMessage.value = e.message ?: AppStrings.current().homeLoadErrorTitle
-            } finally {
-                _isLoading.value = false
-            }
         }
     }
 
     fun selectCategory(category: String) {
         val normalized = canonicalCategory(category)
-        if (canonicalCategory(_selectedCategory.value) == normalized && _errorMessage.value == null) return
+        if (canonicalCategory(_selectedCategory.value) == normalized) return
         _selectedCategory.value = normalized
         if (normalized == "channels") {
-            _errorMessage.value = null
             refreshLiveChannels(forceRefresh = false)
             return
         }
@@ -199,6 +229,115 @@ class HomeViewModel @Inject constructor(
             "all" -> _selectedTypeFilter.value = HomeTypeFilter.ALL
         }
         loadFilteredCatalog()
+    }
+
+    fun applyFilter(typeFilter: HomeTypeFilter, sortOption: HomeSortOption) {
+        _selectedTypeFilter.value = typeFilter
+        _selectedSortOption.value = sortOption
+        val cat = canonicalCategory(_selectedCategory.value)
+        if (typeFilter == HomeTypeFilter.MOVIES && cat == "series") {
+            _selectedCategory.value = "movies"
+        } else if (typeFilter == HomeTypeFilter.SERIES && cat == "movies") {
+            _selectedCategory.value = "series"
+        } else if (typeFilter == HomeTypeFilter.ALL && (cat == "movies" || cat == "series")) {
+            _selectedCategory.value = "all"
+        }
+        loadFilteredCatalog()
+    }
+
+    fun resetFilters() {
+        _selectedCategory.value = "all"
+        _selectedTypeFilter.value = HomeTypeFilter.ALL
+        _selectedSortOption.value = HomeSortOption.MOST_POPULAR
+        refreshMovies()
+    }
+
+    private fun loadFilteredCatalog() {
+        catalogJob?.cancel()
+        catalogJob = viewModelScope.launch {
+            val category = canonicalCategory(_selectedCategory.value)
+            val typeFilter = _selectedTypeFilter.value
+            val sortOption = _selectedSortOption.value
+            val includeMovies = typeFilter != HomeTypeFilter.SERIES && category != "series"
+            val includeSeries = typeFilter != HomeTypeFilter.MOVIES && category != "movies"
+
+            _isCategoryLoading.value = true
+            _errorMessage.value = null
+            try {
+                val res = movieRepository.fetchCatalogByCategory(
+                    category = category,
+                    includeMovies = includeMovies,
+                    includeSeries = includeSeries,
+                    movieSortBy = sortOption.movieSortBy,
+                    tvSortBy = sortOption.tvSortBy
+                )
+                _displayedCategory.value = category
+                applyStructuredCatalog(res)
+                if (res.combined.isEmpty()) {
+                    _errorMessage.value = AppStrings.current().gridEmptyDefault
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                _errorMessage.value = e.message ?: AppStrings.current().homeLoadErrorTitle
+            } finally {
+                _isLoading.value = false
+                _isCategoryLoading.value = false
+            }
+        }
+    }
+
+    private suspend fun applyStructuredCatalog(res: CatalogFetchResult) = withContext(Dispatchers.Default) {
+        val all = res.combined
+        val heroCandidates = all.filter { it.backdropUrl.isNotBlank() }
+        val heroPool = (if (heroCandidates.size >= 6) heroCandidates else heroCandidates + all.filter { it.posterUrl.isNotBlank() })
+            .distinctBy { "${it.type}:${it.id}" }
+            .take(6)
+
+        val nextHero = if (heroPool.isNotEmpty()) heroPool else all.take(6)
+        val nextTrendingMovies = res.trendingMovies.take(16)
+        val nextPopularMovies = res.popularMovies.take(16)
+        val nextLatestSeries = res.trendingSeries.take(16)
+        val nextPopularSeries = res.popularSeries.take(16)
+        val nextTopRated = (res.topRatedMovies + res.topRatedSeries)
+            .filter { it.rating >= 1.0 && it.rating < 9.95 }
+            .sortedByDescending { it.rating }
+            .distinctBy { "${it.type}:${it.id}" }
+            .take(16)
+        val nextAnime = res.anime.take(16)
+
+        _heroMovies.value = nextHero
+        _trendingMovies.value = nextTrendingMovies
+        _popularMovies.value = nextPopularMovies
+        _latestSeries.value = nextLatestSeries
+        _popularSeries.value = nextPopularSeries
+        _topRated.value = nextTopRated
+        _anime.value = nextAnime
+    }
+
+    private suspend fun updateCatalogLists(movies: List<Movie>) = withContext(Dispatchers.Default) {
+        val moviesOnly = movies.filter { it.type == "movie" }
+        val seriesOnly = movies.filter { it.type == "series" }
+        val animeOnly = movies.filter {
+            it.type == "anime" || it.genre.any { g ->
+                g.equals("Animation", ignoreCase = true) || g.equals("أنمي", ignoreCase = true)
+            }
+        }
+        val withBackdrop = movies.filter { it.backdropUrl.isNotBlank() }
+        val heroPool = (if (withBackdrop.size >= 6) withBackdrop else withBackdrop + movies.filter { it.posterUrl.isNotBlank() })
+            .distinctBy { "${it.type}:${it.id}" }
+            .take(6)
+
+        _heroMovies.value = if (heroPool.isNotEmpty()) heroPool else movies.take(6)
+        _trendingMovies.value = moviesOnly.take(16)
+        _popularMovies.value = moviesOnly.drop(16).ifEmpty { moviesOnly }.take(16)
+        _latestSeries.value = seriesOnly.take(16)
+        _popularSeries.value = seriesOnly.drop(16).ifEmpty { seriesOnly }.take(16)
+        _topRated.value = movies
+            .filter { it.rating >= 1.0 && it.rating < 9.95 }
+            .sortedByDescending { it.rating }
+            .take(16)
+        _anime.value = animeOnly.take(16)
     }
 
     fun refreshLiveChannels(forceRefresh: Boolean = false) {
@@ -282,172 +421,8 @@ class HomeViewModel @Inject constructor(
         _liveErrorMessage.value = null
     }
 
-    fun applyFilter(typeFilter: HomeTypeFilter, sortOption: HomeSortOption) {
-        _selectedTypeFilter.value = typeFilter
-        _selectedSortOption.value = sortOption
-        val cat = canonicalCategory(_selectedCategory.value)
-        if (typeFilter == HomeTypeFilter.MOVIES && cat == "series") {
-            _selectedCategory.value = "movies"
-        } else if (typeFilter == HomeTypeFilter.SERIES && cat == "movies") {
-            _selectedCategory.value = "series"
-        } else if (typeFilter == HomeTypeFilter.ALL && (cat == "movies" || cat == "series")) {
-            _selectedCategory.value = "all"
-        }
-        loadFilteredCatalog()
-    }
-
-    fun resetFilters() {
-        _selectedCategory.value = "all"
-        _selectedTypeFilter.value = HomeTypeFilter.ALL
-        _selectedSortOption.value = HomeSortOption.MOST_POPULAR
-        refreshMovies()
-    }
-
-    private fun loadFilteredCatalog() {
-        val category = canonicalCategory(_selectedCategory.value)
-        val typeFilter = _selectedTypeFilter.value
-        val sortOption = _selectedSortOption.value
-
-        if (category == "all" &&
-            typeFilter == HomeTypeFilter.ALL &&
-            sortOption == HomeSortOption.MOST_POPULAR
-        ) {
-            categoryJob?.cancel()
-            _isCategoryLoading.value = false
-            refreshMovies()
-            return
-        }
-
-        categoryJob?.cancel()
-        categoryJob = viewModelScope.launch {
-            _isCategoryLoading.value = true
-            _errorMessage.value = null
-            try {
-                val includeMovies = typeFilter != HomeTypeFilter.SERIES && category != "series"
-                val includeSeries = typeFilter != HomeTypeFilter.MOVIES && category != "movies"
-                val fetched = movieRepository.fetchCatalogByCategory(
-                    category = category,
-                    includeMovies = includeMovies,
-                    includeSeries = includeSeries,
-                    movieSortBy = sortOption.movieSortBy,
-                    tvSortBy = sortOption.tvSortBy
-                )
-                if (fetched.combined.isNotEmpty()) {
-                    applyStructuredCatalog(
-                        category = category,
-                        includeMovies = includeMovies,
-                        includeSeries = includeSeries,
-                        result = fetched
-                    )
-                } else {
-                    // Keep existing lists intact when no items are returned
-                    _errorMessage.value = AppStrings.current().gridEmptyDefault
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                // Preserve previously loaded lists on failure
-                _errorMessage.value = e.message ?: AppStrings.current().homeLoadErrorTitle
-            } finally {
-                _isCategoryLoading.value = false
-            }
-        }
-    }
-
-    private fun applyStructuredCatalog(
-        category: String,
-        includeMovies: Boolean,
-        includeSeries: Boolean,
-        result: com.cinemahub.app.data.repository.CatalogFetchResult
-    ) {
-        _displayedCategory.value = category
-        if (_heroMovies.value.isEmpty()) {
-            val withBackdrop = result.combined.filter { it.backdropUrl.isNotBlank() }
-            val heroPool = (if (withBackdrop.size >= 6) withBackdrop else withBackdrop + result.combined.filter { it.posterUrl.isNotBlank() })
-                .distinctBy { "${it.type}:${it.id}" }
-                .take(6)
-            _heroMovies.value = if (heroPool.isNotEmpty()) heroPool else result.combined.take(6)
-        }
-
-        val isMoviesTab = category == "movies" || (category == "all" && includeMovies && !includeSeries)
-        val isSeriesTab = category == "series" || (category == "all" && !includeMovies && includeSeries)
-
-        when {
-            isMoviesTab -> {
-                _trendingMovies.value = result.trendingMovies
-                _popularMovies.value = result.popularMovies
-                _latestSeries.value = emptyList()
-                _popularSeries.value = emptyList()
-                _topRated.value = result.topRatedMovies
-                _anime.value = emptyList()
-            }
-
-            isSeriesTab -> {
-                _trendingMovies.value = emptyList()
-                _popularMovies.value = emptyList()
-                _latestSeries.value = result.trendingSeries
-                _popularSeries.value = result.popularSeries
-                _topRated.value = result.topRatedSeries
-                _anime.value = emptyList()
-            }
-
-            category == "anime" -> {
-                _trendingMovies.value = emptyList()
-                _popularMovies.value = emptyList()
-                _latestSeries.value = emptyList()
-                _popularSeries.value = emptyList()
-                _topRated.value = result.anime.filter { it.rating >= 1.0 && it.rating < 9.95 }.sortedByDescending { it.rating }.take(16)
-                _anime.value = result.anime
-            }
-
-            else -> {
-                _trendingMovies.value = result.trendingMovies
-                _popularMovies.value = emptyList()
-                _latestSeries.value = result.trendingSeries
-                _popularSeries.value = emptyList()
-                _topRated.value = (result.topRatedMovies + result.topRatedSeries)
-                    .distinctBy { "${it.type}:${it.id}" }
-                    .sortedByDescending { it.rating }
-                    .take(16)
-                _anime.value = result.anime
-            }
-        }
-    }
-
-    private fun updateCatalogLists(movies: List<Movie>, updateHero: Boolean) {
-        if (movies.isEmpty()) return
-        _displayedCategory.value = "all"
-        val movieList = movies.filter { it.type == "movie" }
-        val seriesList = movies.filter { it.type == "series" }
-        val animeList = movies.filter {
-            it.type == "anime" || (it.type == "series" && it.genre.any { genre -> genre.contains("anime", true) || genre == "أنمي" })
-        }
-
-        if (updateHero) {
-            val heroPool = buildList {
-                val topM = movieList.sortedByDescending { it.backdropUrl.isNotBlank() }
-                    .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
-                    .take(4)
-                val topS = seriesList.sortedByDescending { it.backdropUrl.isNotBlank() }
-                    .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
-                    .take(3)
-                for (i in 0 until maxOf(topM.size, topS.size)) {
-                    topM.getOrNull(i)?.let(::add)
-                    topS.getOrNull(i)?.let(::add)
-                }
-            }.distinctBy { "${it.type}:${it.id}" }.take(6)
-            _heroMovies.value = if (heroPool.isNotEmpty()) heroPool else movies.take(6)
-        }
-
-        _trendingMovies.value = movieList
-        _popularMovies.value = emptyList()
-        _latestSeries.value = seriesList
-        _popularSeries.value = emptyList()
-        _topRated.value = movies
-            .filter { it.rating >= 1.0 && it.rating < 9.95 }
-            .sortedByDescending { it.rating }
-            .take(16)
-        _anime.value = animeList
+    fun clearError() {
+        _errorMessage.value = null
     }
 
     fun toggleFavorite(movie: Movie) {
@@ -461,13 +436,8 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun clearError() {
-        _errorMessage.value = null
-    }
-
     fun cancelOngoingLoads() {
-        refreshJob?.cancel()
-        categoryJob?.cancel()
+        catalogJob?.cancel()
         liveCatalogJob?.cancel()
         liveStreamJob?.cancel()
         _isLoading.value = false

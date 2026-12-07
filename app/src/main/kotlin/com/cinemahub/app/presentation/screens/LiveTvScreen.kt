@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -119,36 +120,16 @@ fun LiveTvScreen(
         label = "liveHeaderDotAlpha"
     )
 
+    val liveTvBgBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xFF101320), BackgroundPrimary, BackgroundPrimary)
+        )
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF101320), BackgroundPrimary, BackgroundPrimary)
-                )
-            )
+            .background(liveTvBgBrush)
     ) {
-        if (isLoading && channels.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(color = PrimaryRed)
-                    Text(
-                        text = strings.loading,
-                        color = TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
 
             Column(
                 modifier = Modifier.fillMaxSize()
@@ -324,7 +305,7 @@ fun LiveTvScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item {
+                    item(key = "addon_all") {
                         val allAddonsSelected = selectedAddon == null
                         FilterChip(
                             selected = allAddonsSelected,
@@ -494,7 +475,14 @@ fun LiveTvScreen(
             }
 
             when {
-                isLoading && channels.isEmpty() -> Unit
+                isLoading && channels.isEmpty() -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = PrimaryRed, strokeWidth = 3.dp)
+                    }
+                }
 
                 channels.isEmpty() -> {
                     Box(

@@ -3,23 +3,37 @@ package com.cinemahub.app.data.network.stremio
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.cinemahub.app.data.local.dao.FavoriteDao
+import com.cinemahub.app.data.local.dao.MovieDao
+import com.cinemahub.app.data.local.dao.SeriesDao
 import com.cinemahub.app.data.local.dao.StremioAddonDao
+import com.cinemahub.app.data.local.dao.WatchHistoryDao
 import com.cinemahub.app.data.network.ImageUrlUtils
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.domain.model.Movie
 import com.cinemahub.app.domain.model.StremioAddonEntity
+import com.cinemahub.app.presentation.screens.player.PlaybackSessionCache
+import com.cinemahub.app.presentation.screens.player.StreamsSessionCache
+import com.cinemahub.app.torrent.TorrentStreamer
 import com.google.gson.JsonElement
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -75,6 +89,15 @@ data class MediaDetailsResult(
     val episodesCount: Int = 0
 )
 
+data class AddonRemovedEvent(
+    val baseUrl: String,
+    val manifestUrl: String,
+    val addonId: String,
+    val addonName: String,
+    val addonKeys: Set<String>,
+    val removedChannelIds: Set<String>
+)
+
 /** A diagnostic includes all attempted addon endpoints so failures are actionable in the UI. */
 class StremioDiagnosticException(message: String) : Exception(message)
 
@@ -88,7 +111,11 @@ class StremioDiagnosticException(message: String) : Exception(message)
 class StremioAddonRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val addonDao: StremioAddonDao,
-    private val api: StremioApiService
+    private val api: StremioApiService,
+    private val movieDao: MovieDao,
+    private val seriesDao: SeriesDao,
+    private val favoriteDao: FavoriteDao,
+    private val watchHistoryDao: WatchHistoryDao
 ) {
     private val seedMutex = Mutex()
     @Volatile
@@ -98,14 +125,19 @@ class StremioAddonRepository @Inject constructor(
     private val _liveCatalogState = MutableStateFlow(LiveCatalogFetchResult())
     val liveCatalogState: StateFlow<LiveCatalogFetchResult> = _liveCatalogState.asStateFlow()
 
-    fun observeAllAddons(): Flow<List<StremioAddonEntity>> = addonDao.observeAllAddons()
+    private val _addonRemovedEvents = MutableSharedFlow<AddonRemovedEvent>(extraBufferCapacity = 16)
+    val addonRemovedEvents: SharedFlow<AddonRemovedEvent> = _addonRemovedEvents.asSharedFlow()
 
-    fun observeEnabledAddons(): Flow<List<StremioAddonEntity>> = addonDao.observeEnabledAddons()
+    fun observeAllAddons(): Flow<List<StremioAddonEntity>> =
+        addonDao.observeAllAddons().flowOn(Dispatchers.IO)
 
-    suspend fun ensureSeeded() {
-        if (seeded) return
+    fun observeEnabledAddons(): Flow<List<StremioAddonEntity>> =
+        addonDao.observeEnabledAddons().flowOn(Dispatchers.IO)
+
+    suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
+        if (seeded) return@withContext
         seedMutex.withLock {
-            if (seeded) return
+            if (seeded) return@withLock
             if (addonDao.countAddons() == 0) {
                 val legacyUrls = runCatching {
                     CinemaHubPreferences.getLegacyAddonUrls(context)
@@ -143,58 +175,157 @@ class StremioAddonRepository @Inject constructor(
         }
     }
 
-    suspend fun installAddon(rawUrl: String): Result<StremioAddonEntity> = runCatching {
-        val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
-        val (baseUrl, manifestUrl) = normalizeAddonUrl(rawUrl)
-            ?: throw IllegalArgumentException(
-                if (isArabic) "رابط الإضافة غير صالح. يجب أن يكون رابط https:// أو stremio:// ينتهي بـ manifest.json"
-                else "Invalid add-on URL. Must be an https:// or stremio:// link ending with manifest.json"
-            )
-        val manifest = api.getManifest(manifestUrl)
-        val addonName = manifest.name?.takeIf(String::isNotBlank)
-            ?: throw IllegalStateException(
-                if (isArabic) "ملف manifest.json لا يحتوي على اسم إضافة صالح."
-                else "manifest.json does not contain a valid add-on name."
-            )
-        val entity = manifest.toEntity(baseUrl, manifestUrl, fallbackName = addonName)
-        manifestCache[baseUrl] = manifest
-        addonDao.upsertAddon(entity)
-        // Automatically inspect manifest.catalogs and pre-fetch tv / custom catalogs
-        if (manifest.catalogs.orEmpty().any(::isLiveTvCatalog)) {
-            runCatching { fetchLiveChannels(forceRefresh = false) }
+    suspend fun installAddon(
+        rawUrl: String,
+        asTorrentSource: Boolean = false
+    ): Result<StremioAddonEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
+            val (baseUrl, manifestUrl) = normalizeAddonUrl(rawUrl)
+                ?: throw IllegalArgumentException(
+                    if (isArabic) "رابط الإضافة غير صالح. يجب أن يكون رابط https:// أو stremio:// ينتهي بـ manifest.json"
+                    else "Invalid add-on URL. Must be an https:// or stremio:// link ending with manifest.json"
+                )
+            val manifest = api.getManifest(manifestUrl)
+            val addonName = manifest.name?.takeIf(String::isNotBlank)
+                ?: throw IllegalStateException(
+                    if (isArabic) "ملف manifest.json لا يحتوي على اسم إضافة صالح."
+                    else "manifest.json does not contain a valid add-on name."
+                )
+            val baseEntity = manifest.toEntity(baseUrl, manifestUrl, fallbackName = addonName)
+            val entity = if (asTorrentSource) {
+                baseEntity.copy(
+                    types = (baseEntity.types + TORRENT_SOURCE_TYPE).distinct(),
+                    resources = if (baseEntity.resources.isEmpty()) listOf("stream") else baseEntity.resources
+                )
+            } else {
+                baseEntity
+            }
+            manifestCache[baseUrl] = manifest
+            addonDao.upsertAddon(entity)
+            // Automatically inspect manifest.catalogs and pre-fetch tv / custom catalogs
+            if (manifest.catalogs.orEmpty().any(::isLiveTvCatalog)) {
+                runCatching { fetchLiveChannels(forceRefresh = false) }
+            }
+            entity
         }
-        entity
     }
 
-    suspend fun refreshAddon(baseUrl: String): Result<StremioAddonEntity> = runCatching {
-        val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
-        val existing = addonDao.getAddonByBaseUrl(baseUrl)
-            ?: throw IllegalStateException(if (isArabic) "الإضافة غير موجودة." else "Add-on not found.")
-        val manifest = api.getManifest(existing.manifestUrl)
-        val updated = manifest.toEntity(
-            baseUrl = existing.baseUrl,
-            manifestUrl = existing.manifestUrl,
-            isEnabled = existing.isEnabled,
-            addedAt = existing.addedAt,
-            fallbackName = existing.name
-        )
-        manifestCache[baseUrl] = manifest
-        addonDao.upsertAddon(updated)
-        if (manifest.catalogs.orEmpty().any(::isLiveTvCatalog)) {
-            runCatching { fetchLiveChannels(forceRefresh = true) }
+    suspend fun refreshAddon(baseUrl: String): Result<StremioAddonEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
+            val existing = addonDao.getAddonByBaseUrl(baseUrl)
+                ?: throw IllegalStateException(if (isArabic) "الإضافة غير موجودة." else "Add-on not found.")
+            val manifest = api.getManifest(existing.manifestUrl)
+            val parsed = manifest.toEntity(
+                baseUrl = existing.baseUrl,
+                manifestUrl = existing.manifestUrl,
+                isEnabled = existing.isEnabled,
+                addedAt = existing.addedAt,
+                fallbackName = existing.name
+            )
+            val updated = if (TORRENT_SOURCE_TYPE in existing.types && TORRENT_SOURCE_TYPE !in parsed.types) {
+                parsed.copy(types = (parsed.types + TORRENT_SOURCE_TYPE).distinct())
+            } else {
+                parsed
+            }
+            manifestCache[baseUrl] = manifest
+            addonDao.upsertAddon(updated)
+            if (manifest.catalogs.orEmpty().any(::isLiveTvCatalog)) {
+                runCatching { fetchLiveChannels(forceRefresh = true) }
+            }
+            updated
         }
-        updated
     }
 
-    suspend fun setAddonEnabled(baseUrl: String, enabled: Boolean) {
+    suspend fun setAddonEnabled(baseUrl: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         addonDao.setAddonEnabled(baseUrl, enabled)
         runCatching { fetchLiveChannels(forceRefresh = false) }
+        Unit
     }
 
-    suspend fun removeAddon(baseUrl: String) {
+    suspend fun removeAddon(baseUrl: String): AddonRemovedEvent = withContext(Dispatchers.IO) {
+        val existing = addonDao.getAddonByBaseUrl(baseUrl)
+        val addonKeys = buildSet {
+            add(baseUrl)
+            existing?.manifestUrl?.takeIf(String::isNotBlank)?.let(::add)
+            existing?.addonId?.takeIf(String::isNotBlank)?.let(::add)
+        }
+        val currentLive = _liveCatalogState.value
+        val removedChannelIds = currentLive.channels
+            .filter { it.addonBaseUrl in addonKeys }
+            .map { it.id }
+            .toSet()
+
+        // 1. Immediately clear in-memory manifest & live catalog state so UI never shows deleted addon data
         manifestCache.remove(baseUrl)
+        existing?.manifestUrl?.let { manifestCache.remove(it) }
+        val remainingChannels = currentLive.channels.filterNot { it.addonBaseUrl in addonKeys }
+        _liveCatalogState.value = currentLive.copy(
+            channels = remainingChannels,
+            genres = remainingChannels.flatMap { it.genres }.distinct()
+        )
+
+        // 2. Delete addon record & all persisted Room data tied to its URL, ID, or channel IDs
         addonDao.deleteAddon(baseUrl)
-        runCatching { fetchLiveChannels(forceRefresh = false) }
+        val addonKeyList = addonKeys.toList()
+        movieDao.deleteByAddon(addonKeyList, baseUrl)
+        seriesDao.deleteByAddon(addonKeyList, baseUrl)
+        favoriteDao.deleteByAddonKeys(addonKeyList)
+        watchHistoryDao.deleteByAddon(addonKeyList, baseUrl)
+        if (removedChannelIds.isNotEmpty()) {
+            val channelIdList = removedChannelIds.toList()
+            favoriteDao.deleteChannelsByIds(channelIdList)
+            watchHistoryDao.deleteChannelsByIds(channelIdList)
+        }
+
+        // 3. Purge preferences (favorite live channels & legacy addon URLs)
+        runCatching { CinemaHubPreferences.purgeAddonData(context, addonKeys) }
+
+        // 4. Purge in-memory playback & stream session handoff caches
+        PlaybackSessionCache.purgeAddon(addonKeys, removedChannelIds)
+        StreamsSessionCache.purgeAddon(addonKeys, removedChannelIds)
+
+        // 5. Purge addon-specific temp/cache files (plus active torrent session/cache if torrent addon)
+        cleanupAddonTempFiles(baseUrl = baseUrl, existing = existing)
+
+        val event = AddonRemovedEvent(
+            baseUrl = baseUrl,
+            manifestUrl = existing?.manifestUrl.orEmpty(),
+            addonId = existing?.addonId.orEmpty(),
+            addonName = existing?.name.orEmpty(),
+            addonKeys = addonKeys,
+            removedChannelIds = removedChannelIds
+        )
+        _addonRemovedEvents.emit(event)
+
+        // 6. Refresh remaining live TV catalogs cleanly
+        runCatching { fetchLiveChannels(forceRefresh = true) }
+        event
+    }
+
+    private fun cleanupAddonTempFiles(baseUrl: String, existing: StremioAddonEntity?) {
+        val isTorrentAddon = existing == null ||
+            TORRENT_SOURCE_TYPE in existing.types ||
+            TORRENT_SOURCE_TYPE in existing.resources
+        if (isTorrentAddon) {
+            runCatching { TorrentStreamer.stop() }
+            runCatching { TorrentStreamer.cleanCache(context.cacheDir) }
+        }
+        val sanitizedBase = baseUrl.hashCode().toUInt().toString(16)
+        val sanitizedId = existing?.addonId?.replace(Regex("[^A-Za-z0-9._-]"), "_")?.takeIf(String::isNotBlank)
+        runCatching {
+            val addonCacheRoot = File(context.cacheDir, "addons")
+            if (addonCacheRoot.exists()) {
+                addonCacheRoot.listFiles()?.forEach { file ->
+                    if (file.name.contains(sanitizedBase, ignoreCase = true) ||
+                        (sanitizedId != null && file.name.contains(sanitizedId, ignoreCase = true))
+                    ) {
+                        file.deleteRecursively()
+                    }
+                }
+            }
+        }
     }
 
     suspend fun getStreams(
@@ -202,7 +333,7 @@ class StremioAddonRepository @Inject constructor(
         type: String,
         season: Int? = null,
         episode: Int? = null
-    ): StreamFetchResult {
+    ): StreamFetchResult = withContext(Dispatchers.IO) {
         ensureSeeded()
         val cleanImdbId = imdbId.trim()
         require(cleanImdbId.isNotBlank()) {
@@ -299,7 +430,7 @@ class StremioAddonRepository @Inject constructor(
                     .thenBy { it.addonName }
             )
 
-        return StreamFetchResult(
+        return@withContext StreamFetchResult(
             streams = sortedStreams,
             subtitles = collectedSubtitles.distinctBy { it.url },
             queriedStreamAddons = streamAddons.size,
@@ -315,7 +446,7 @@ class StremioAddonRepository @Inject constructor(
         genre: String? = null,
         searchQuery: String? = null,
         forceRefresh: Boolean = false
-    ): LiveCatalogFetchResult {
+    ): LiveCatalogFetchResult = withContext(Dispatchers.IO) {
         ensureSeeded()
         val enabledAddons = addonDao.getEnabledAddons()
         val streamingServerUrl = CinemaHubPreferences.getStreamingServerUrl(context)
@@ -462,7 +593,7 @@ class StremioAddonRepository @Inject constructor(
         if (normalizedSearch.isBlank() && normalizedGenre.isBlank()) {
             _liveCatalogState.value = result
         }
-        return result
+        return@withContext result
     }
 
     private fun isBackupChannelName(name: String): Boolean =
@@ -472,7 +603,7 @@ class StremioAddonRepository @Inject constructor(
      * Fetches playable Live TV stream URLs from `/stream/{type}/{channelId}.json` (typically `/stream/tv/{channelId}.json`)
      * across the channel's source addon and all other enabled addons supporting `tv` streams.
      */
-    suspend fun getLiveChannelStreams(channel: LiveChannel): StreamFetchResult {
+    suspend fun getLiveChannelStreams(channel: LiveChannel): StreamFetchResult = withContext(Dispatchers.IO) {
         ensureSeeded()
         val streamingServerUrl = CinemaHubPreferences.getStreamingServerUrl(context)
         val enabledAddons = addonDao.getEnabledAddons()
@@ -554,7 +685,7 @@ class StremioAddonRepository @Inject constructor(
                     .thenBy { it.addonName }
             )
 
-        return StreamFetchResult(
+        return@withContext StreamFetchResult(
             streams = sorted,
             subtitles = collectedSubtitles.distinctBy { it.url },
             queriedStreamAddons = candidateAddons.size,
@@ -562,7 +693,7 @@ class StremioAddonRepository @Inject constructor(
         )
     }
 
-    suspend fun fetchHomeCatalogs(): List<Movie> {
+    suspend fun fetchHomeCatalogs(): List<Movie> = withContext(Dispatchers.IO) {
         ensureSeeded()
         val isArabic = CinemaHubPreferences.cachedLanguageCode == CinemaHubPreferences.LANG_AR
         val catalogAddons = addonDao.getEnabledAddons().filter { "catalog" in it.resources }
@@ -587,7 +718,9 @@ class StremioAddonRepository @Inject constructor(
                 val url = "${addon.baseUrl}/catalog/${segment(type)}/${segment(id)}.json"
                 try {
                     val response = api.getCatalog(url)
-                    response.metas.orEmpty().mapNotNull { it.toMovie(type) }.forEach(results::add)
+                    response.metas.orEmpty()
+                        .mapNotNull { it.toMovie(defaultType = type, sourceAddonUrl = addon.baseUrl) }
+                        .forEach(results::add)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -603,10 +736,10 @@ class StremioAddonRepository @Inject constructor(
                 prefix + if (errors.isNotEmpty()) "\n${errors.joinToString(" | ")}" else ""
             )
         }
-        return distinct
+        return@withContext distinct
     }
 
-    suspend fun searchCatalogs(query: String): List<Movie> {
+    suspend fun searchCatalogs(query: String): List<Movie> = withContext(Dispatchers.IO) {
         ensureSeeded()
         val catalogAddons = addonDao.getEnabledAddons().filter { "catalog" in it.resources }
         val results = mutableListOf<Movie>()
@@ -622,7 +755,9 @@ class StremioAddonRepository @Inject constructor(
                 val url = "${addon.baseUrl}/catalog/${segment(type)}/${segment(id)}/search=${Uri.encode(query)}.json"
                 try {
                     val response = api.getCatalog(url)
-                    response.metas.orEmpty().mapNotNull { it.toMovie(type) }.forEach(results::add)
+                    response.metas.orEmpty()
+                        .mapNotNull { it.toMovie(defaultType = type, sourceAddonUrl = addon.baseUrl) }
+                        .forEach(results::add)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -630,10 +765,10 @@ class StremioAddonRepository @Inject constructor(
                 }
             }
         }
-        return results.distinctBy { "${it.type}:${it.id}" }
+        return@withContext results.distinctBy { "${it.type}:${it.id}" }
     }
 
-    suspend fun getMetaWithEpisodes(id: String, type: String): MediaDetailsResult? {
+    suspend fun getMetaWithEpisodes(id: String, type: String): MediaDetailsResult? = withContext(Dispatchers.IO) {
         ensureSeeded()
         val stremioType = if (type.equals("movie", ignoreCase = true)) "movie" else "series"
         val metaAddons = addonDao.getEnabledAddons().filter { it.supports("meta", stremioType, id) }
@@ -641,7 +776,7 @@ class StremioAddonRepository @Inject constructor(
         for (addon in metaAddons) {
             val url = "${addon.baseUrl}/meta/${segment(stremioType)}/${segment(id)}.json"
             val meta = runCatching { api.getMeta(url).meta }.getOrNull() ?: continue
-            val movie = meta.toMovie(type) ?: continue
+            val movie = meta.toMovie(defaultType = type, sourceAddonUrl = addon.baseUrl) ?: continue
             val videos = meta.videos.orEmpty()
             val episodes = videos.mapNotNull { video ->
                 val season = video.season ?: return@mapNotNull null
@@ -670,7 +805,7 @@ class StremioAddonRepository @Inject constructor(
                 }
 
             val firstSeason = seasons.firstOrNull()?.seasonNumber
-            return MediaDetailsResult(
+            return@withContext MediaDetailsResult(
                 movie = movie,
                 imdbId = movie.imdbId ?: id.takeIf { it.startsWith("tt") },
                 seasons = seasons,
@@ -678,12 +813,13 @@ class StremioAddonRepository @Inject constructor(
                 allEpisodes = episodes
             )
         }
-        return null
+        return@withContext null
     }
 
     private fun StremioAddonEntity.supports(resource: String, type: String, id: String): Boolean {
-        if (resource !in resources) return false
-        if (types.isNotEmpty() && type !in types) return false
+        val hasResource = resource in resources || (resource == "stream" && TORRENT_SOURCE_TYPE in resources)
+        if (!hasResource) return false
+        if (types.isNotEmpty() && type !in types && !(resource == "stream" && TORRENT_SOURCE_TYPE in types)) return false
         if (idPrefixes.isNotEmpty() && idPrefixes.none { id.startsWith(it) }) return false
         return true
     }
@@ -734,14 +870,21 @@ class StremioAddonRepository @Inject constructor(
         ).joinToString("\n")
 
         val directHttpUrl = url?.takeIf(::isSafeHttpUrl)
-        val cleanHash = infoHash?.trim()?.takeIf { it.length in 32..64 && it.all(Char::isLetterOrDigit) }
+        val directMagnetUri = listOfNotNull(url, externalUrl)
+            .map(String::trim)
+            .firstOrNull { it.startsWith("magnet:", ignoreCase = true) }
+        val extractedHashFromMagnet = directMagnetUri?.let { mag ->
+            MAGNET_BTIH_REGEX.find(mag)?.groupValues?.getOrNull(1)
+        }
+        val cleanHash = (infoHash?.trim() ?: extractedHashFromMagnet)
+            ?.takeIf { it.length in 32..64 && it.all(Char::isLetterOrDigit) }
         val resolvedServerUrl = if (directHttpUrl == null && cleanHash != null && isSafeHttpUrl(streamingServerUrl)) {
             "${streamingServerUrl.trimEnd('/')}/$cleanHash/${fileIdx ?: 0}"
         } else {
             null
         }
         val playableUrl = directHttpUrl ?: resolvedServerUrl
-        val magnetUri = cleanHash?.let { hash ->
+        val magnetUri = directMagnetUri ?: cleanHash?.let { hash ->
             buildMagnetUri(hash, sources.orEmpty(), behaviorHints?.filename ?: rawTitle)
         }
 
@@ -764,13 +907,13 @@ class StremioAddonRepository @Inject constructor(
             quality = quality,
             fileSize = fileSize,
             isDirectPlayable = playableUrl != null,
-            isTorrent = cleanHash != null,
+            isTorrent = cleanHash != null || directMagnetUri != null,
             subtitles = subtitles.orEmpty().filter { isSafeHttpUrl(it.url.orEmpty()) },
             requestHeaders = behaviorHints?.proxyHeaders?.request.orEmpty()
         )
     }
 
-    private fun StremioMeta.toMovie(defaultType: String): Movie? {
+    private fun StremioMeta.toMovie(defaultType: String, sourceAddonUrl: String? = null): Movie? {
         val rawId = id?.takeIf(String::isNotBlank) ?: return null
         val movieTitle = name?.takeIf(String::isNotBlank)
             ?: title?.takeIf(String::isNotBlank)
@@ -793,7 +936,8 @@ class StremioAddonRepository @Inject constructor(
             rating = ratingVal,
             duration = videos?.size ?: 0,
             genre = genreList,
-            imdbId = resolvedImdbId
+            imdbId = resolvedImdbId,
+            sourceAddonUrl = sourceAddonUrl
         )
     }
 
@@ -938,9 +1082,11 @@ class StremioAddonRepository @Inject constructor(
 
     companion object {
         private const val TAG = "StremioAddonRepository"
+        const val TORRENT_SOURCE_TYPE = "torrent"
         const val DEFAULT_CINEMETA_BASE = "https://v3-cinemeta.strem.io"
         const val DEFAULT_OPENSUBTITLES_MANIFEST = "https://opensubtitles-v3.strem.io/manifest.json"
         private val FILE_SIZE_REGEX = Regex("""\b\d+(?:\.\d+)?\s?(?:GB|MB|GiB|MiB)\b""", RegexOption.IGNORE_CASE)
+        private val MAGNET_BTIH_REGEX = Regex("""btih:([A-Za-z0-9]{32,64})""", RegexOption.IGNORE_CASE)
         private val LIVE_TV_CATALOG_TYPES = setOf("tv", "channel", "channels", "live", "iptv")
         private val STANDARD_VOD_TYPES = setOf("movie", "series", "anime")
     }

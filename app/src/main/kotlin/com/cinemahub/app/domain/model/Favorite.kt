@@ -9,5 +9,6 @@ data class Favorite(
     val title: String,
     val posterUrl: String = "",
     val itemType: String = "movie",
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    val sourceAddonUrl: String? = null
 )

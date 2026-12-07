@@ -56,6 +56,16 @@ import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
 import java.util.Locale
 
+private val PosterCardShape = RoundedCornerShape(16.dp)
+private val RatingBadgeShape = RoundedCornerShape(50)
+private val PosterScrimBrush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0f to Color(0x33000000),
+        0.45f to Color.Transparent,
+        1f to Color(0xBF07080D)
+    )
+)
+
 @Composable
 fun MovieCard(
     title: String,
@@ -80,10 +90,18 @@ fun MovieCard(
         animationSpec = spring(stiffness = 500f),
         label = "posterElevation"
     )
-    val posterShape = RoundedCornerShape(16.dp)
 
     val context = LocalContext.current
-    val resolvedPosterUrl = ImageUrlUtils.upgradePosterCardUrl(posterUrl)
+    val resolvedPosterUrl = remember(posterUrl) { ImageUrlUtils.upgradePosterCardUrl(posterUrl) }
+    val imageRequest = remember(context, resolvedPosterUrl) {
+        ImageRequest.Builder(context)
+            .data(resolvedPosterUrl)
+            .size(360, 540)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
+    }
+    val ratingText = remember(rating) { String.format(Locale.US, "%.1f", rating) }
 
     Column(
         modifier = Modifier
@@ -105,38 +123,25 @@ fun MovieCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.67f)
-                .shadow(elevation, posterShape),
-            shape = posterShape,
+                .shadow(elevation, PosterCardShape),
+            shape = PosterCardShape,
             color = BackgroundSecondary,
             border = BorderStroke(0.8.dp, GlassBorder)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(resolvedPosterUrl)
-                        .size(360, 540)
-                        .precision(Precision.INEXACT)
-                        .crossfade(true)
-                        .build(),
+                    model = imageRequest,
                     contentDescription = title,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(posterShape),
+                        .clip(PosterCardShape),
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter
                 )
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color(0x33000000),
-                                    0.45f to Color.Transparent,
-                                    1f to Color(0xBF07080D)
-                                )
-                            )
-                        )
+                        .background(PosterScrimBrush)
                 )
 
                 if (rating >= 1.0 && rating < 9.95) {
@@ -145,7 +150,7 @@ fun MovieCard(
                             .align(Alignment.TopStart)
                             .padding(8.dp),
                         color = Color(0xB807080D),
-                        shape = RoundedCornerShape(50),
+                        shape = RatingBadgeShape,
                         border = BorderStroke(0.75.dp, AccentGold.copy(alpha = 0.4f))
                     ) {
                         Row(
@@ -160,7 +165,7 @@ fun MovieCard(
                                 modifier = Modifier.size(11.dp)
                             )
                             Text(
-                                text = String.format(Locale.US, "%.1f", rating),
+                                text = ratingText,
                                 color = AccentGold,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold

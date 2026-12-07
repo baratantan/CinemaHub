@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +71,12 @@ import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
 
+private val LiveChannelCardShape = RoundedCornerShape(18.dp)
+private val LiveChannelLogoShape = RoundedCornerShape(13.dp)
+private val LiveChannelLogoBrush = Brush.radialGradient(
+    colors = listOf(BackgroundTertiary, BackgroundPrimary)
+)
+
 @Composable
 fun LiveChannelCard(
     channel: LiveChannel,
@@ -80,13 +87,23 @@ fun LiveChannelCard(
     onFavoriteClick: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val logoRequest = remember(context, channel.logoUrl) {
+        if (channel.logoUrl.isBlank()) null
+        else ImageRequest.Builder(context)
+            .data(channel.logoUrl)
+            .size(280, 190)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
+    }
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(LiveChannelCardShape)
             .clickable(enabled = !isResolving, onClick = onClick)
             .testTag("live_channel_card_${channel.id}"),
         color = BackgroundSecondary,
-        shape = RoundedCornerShape(18.dp),
+        shape = LiveChannelCardShape,
         border = BorderStroke(1.dp, GlassBorder),
         tonalElevation = 4.dp
     ) {
@@ -101,23 +118,13 @@ fun LiveChannelCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(92.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(BackgroundTertiary, BackgroundPrimary)
-                            )
-                        ),
+                        .clip(LiveChannelLogoShape)
+                        .background(LiveChannelLogoBrush),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (channel.logoUrl.isNotBlank()) {
-                        val context = LocalContext.current
+                    if (logoRequest != null) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(channel.logoUrl)
-                                .size(280, 190)
-                                .precision(Precision.INEXACT)
-                                .crossfade(true)
-                                .build(),
+                            model = logoRequest,
                             contentDescription = channel.name,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -285,6 +292,7 @@ fun LiveChannelsHorizontalSection(
 ) {
     if (channels.isEmpty()) return
     val strings = LocalAppStrings.current
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -310,12 +318,13 @@ fun LiveChannelsHorizontalSection(
             }
         }
 
+        val rowChannels = remember(channels) { channels.take(20) }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(
-                items = channels.take(20),
+                items = rowChannels,
                 key = { "live_row_${it.addonBaseUrl}_${it.catalogType}_${it.id}" }
             ) { channel ->
                 LiveChannelCard(
@@ -346,7 +355,7 @@ fun LazyListScope.liveChannelsTabItems(
     onRefreshClick: () -> Unit,
     onOpenAddonsManager: () -> Unit
 ) {
-    item {
+    item(key = "live_tab_header", contentType = "header") {
         val strings = LocalAppStrings.current
         Row(
             modifier = Modifier
@@ -370,7 +379,7 @@ fun LazyListScope.liveChannelsTabItems(
     }
 
     if (supportsSearch || channels.isNotEmpty() || searchQuery.isNotBlank()) {
-        item {
+        item(key = "live_tab_search", contentType = "search") {
             val strings = LocalAppStrings.current
             OutlinedTextField(
                 value = searchQuery,
@@ -404,7 +413,7 @@ fun LazyListScope.liveChannelsTabItems(
     }
 
     if (genres.isNotEmpty()) {
-        item {
+        item(key = "live_tab_genres", contentType = "genres") {
             val strings = LocalAppStrings.current
             LazyRow(
                 modifier = Modifier
@@ -413,7 +422,7 @@ fun LazyListScope.liveChannelsTabItems(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
+                item(key = "live_genre_all") {
                     val allSelected = selectedGenre == null
                     FilterChip(
                         selected = allSelected,
@@ -468,7 +477,7 @@ fun LazyListScope.liveChannelsTabItems(
     }
 
     if (isLoading) {
-        item {
+        item(key = "live_tab_loading", contentType = "loading") {
             Box(
                 modifier = if (channels.isEmpty()) {
                     Modifier
@@ -498,7 +507,7 @@ fun LazyListScope.liveChannelsTabItems(
     }
 
     if (errorMessage != null) {
-        item {
+        item(key = "live_tab_error", contentType = "error") {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -518,7 +527,7 @@ fun LazyListScope.liveChannelsTabItems(
     }
 
     if (channels.isEmpty() && !isLoading) {
-        item {
+        item(key = "live_tab_empty", contentType = "empty") {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()

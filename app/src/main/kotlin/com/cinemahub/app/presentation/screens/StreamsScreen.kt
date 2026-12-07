@@ -55,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,7 +126,35 @@ fun StreamsScreen(
 
     val backgroundArt = payload.backdropUrl.ifBlank { payload.posterUrl }
     val cardArt = payload.posterUrl.ifBlank { payload.backdropUrl }
-    val playableList = allStreams.filter { it.isDirectPlayable }
+    val playableList = remember(allStreams) { allStreams.filter { it.isDirectPlayable } }
+    val bgImageRequest = remember(context, backgroundArt) {
+        if (backgroundArt.isBlank()) null
+        else ImageRequest.Builder(context)
+            .data(ImageUrlUtils.upgradeHeroImageUrl(backgroundArt))
+            .size(1080, 1920)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
+    }
+    val cardImageRequest = remember(context, cardArt, payload.isLiveChannel) {
+        if (cardArt.isBlank()) null
+        else ImageRequest.Builder(context)
+            .data(if (payload.isLiveChannel) cardArt else ImageUrlUtils.upgradePosterCardUrl(cardArt))
+            .size(240, 340)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
+    }
+    val streamsScrimBrush = remember {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0f to Color(0xBB07080D),
+                0.25f to Color(0x7807080D),
+                0.58f to Color(0xB807080D),
+                1f to Color(0xF507080D)
+            )
+        )
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -139,14 +168,9 @@ fun StreamsScreen(
             .background(BackgroundPrimary)
     ) {
             // 1. Full-Screen Poster / Backdrop / Channel Logo Artwork
-            if (backgroundArt.isNotBlank()) {
+            if (bgImageRequest != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(ImageUrlUtils.upgradeHeroImageUrl(backgroundArt))
-                        .size(1080, 1920)
-                        .precision(Precision.INEXACT)
-                        .crossfade(true)
-                        .build(),
+                    model = bgImageRequest,
                     contentDescription = payload.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -158,16 +182,7 @@ fun StreamsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to Color(0xBB07080D),
-                                0.25f to Color(0x7807080D),
-                                0.58f to Color(0xB807080D),
-                                1f to Color(0xF507080D)
-                            )
-                        )
-                    )
+                    .background(streamsScrimBrush)
             )
 
             // 3. Full-Screen Centered Loading Container when fetching streams
@@ -290,14 +305,9 @@ fun StreamsScreen(
                         color = Color(0x990D111C),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
                     ) {
-                        if (cardArt.isNotBlank()) {
+                        if (cardImageRequest != null) {
                             AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(if (payload.isLiveChannel) cardArt else ImageUrlUtils.upgradePosterCardUrl(cardArt))
-                                    .size(240, 340)
-                                    .precision(Precision.INEXACT)
-                                    .crossfade(true)
-                                    .build(),
+                                model = cardImageRequest,
                                 contentDescription = payload.title,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -619,7 +629,7 @@ fun StreamsScreen(
                                 )
                             }
 
-                            item {
+                            item(key = "streams_bottom_spacer", contentType = "spacer") {
                                 Spacer(Modifier.navigationBarsPadding().height(8.dp))
                             }
                         }
@@ -643,7 +653,7 @@ private fun GlassmorphicStreamCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = {
-                if (stream.isDirectPlayable) onPlay() else onOpenMagnetExternal()
+                if (stream.canStreamInApp) onPlay() else onOpenMagnetExternal()
             })
             .testTag("glass_stream_card_${stream.addonName}"),
         color = Color(0x8A101422),
@@ -709,7 +719,7 @@ private fun GlassmorphicStreamCard(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = if (stream.isDirectPlayable) strings.streamsDirectChip else strings.streamsTorrentChip,
+                        text = if (stream.isDirectPlayable) strings.streamsDirectChip else strings.addonsTorrentSourceLabel,
                         color = if (stream.isDirectPlayable) SuccessColor else AccentGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -742,37 +752,66 @@ private fun GlassmorphicStreamCard(
             }
 
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (stream.isDirectPlayable) {
-                    Button(
-                        onClick = onPlay,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black
-                        ),
-                        shape = RoundedCornerShape(50)
+            if (stream.canStreamInApp) {
+                Button(
+                    onClick = onPlay,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag(if (stream.isTorrent) "watch_torrent_now_button" else "watch_stream_now_button"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.watchNow,
+                        color = Color.Black,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                if (!stream.magnetUri.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = strings.watchNow,
-                            color = Color.Black,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        OutlinedButton(
+                            onClick = onCopyMagnet,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.3f))
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.copyMagnetLabel, color = Color.White, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenMagnetExternal,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.3f))
+                        ) {
+                            Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.openExternallyLabel, color = Color.White, fontSize = 12.sp)
+                        }
                     }
-                } else {
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedButton(
                         onClick = onCopyMagnet,
                         modifier = Modifier.weight(1f),

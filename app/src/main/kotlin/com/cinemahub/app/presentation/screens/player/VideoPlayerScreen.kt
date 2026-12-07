@@ -1,17 +1,21 @@
 package com.cinemahub.app.presentation.screens.player
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -51,7 +55,6 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -66,6 +69,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -107,6 +111,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -127,16 +132,24 @@ import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.presentation.viewmodel.PlayerViewModel
 import com.cinemahub.app.presentation.viewmodel.WatchHistoryViewModel
+import com.cinemahub.app.torrent.TorrentMetadataException
+import com.cinemahub.app.torrent.TorrentNetworkGuard
+import com.cinemahub.app.torrent.TorrentService
+import com.cinemahub.app.torrent.TorrentStreamer
 import com.cinemahub.app.ui.localization.AppStrings
 import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.localization.directionalBackIcon
 import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.BackgroundTertiary
+import com.cinemahub.app.ui.theme.ErrorColor
 import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
 import com.cinemahub.app.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private data class SubtitleTrackOption(
@@ -210,8 +223,28 @@ fun VideoPlayerScreen(
     val activeStreamUrl = playableCandidates.getOrNull(activeCandidateIndex)?.first ?: currentVideoUrl
     val activeRequestHeaders = playableCandidates.getOrNull(activeCandidateIndex)?.second ?: currentHeaders
 
-    val isMagnetOnly = activeStreamUrl.startsWith("magnet:", ignoreCase = true)
-    val isUrlAllowed = remember(activeStreamUrl) { isSafeVideoUrl(activeStreamUrl) }
+    val activeMagnetSource = remember(activeStreamUrl, magnetUri) {
+        when {
+            activeStreamUrl.startsWith("magnet:", ignoreCase = true) -> activeStreamUrl
+            activeStreamUrl.isBlank() && !magnetUri.isNullOrBlank() &&
+                magnetUri.startsWith("magnet:", ignoreCase = true) -> magnetUri
+            else -> null
+        }
+    }
+    val isTorrentSource = activeMagnetSource != null
+
+    var resolvedTorrentStreamUrl by remember(activeMagnetSource) { mutableStateOf<String?>(null) }
+    var isPreparingTorrent by remember(activeMagnetSource) { mutableStateOf(false) }
+    var torrentProgress by remember(activeMagnetSource) { mutableFloatStateOf(0f) }
+    var torrentPrepareError by remember(activeMagnetSource) { mutableStateOf<String?>(null) }
+    var torrentRetryNonce by remember(activeMagnetSource) { mutableIntStateOf(0) }
+    var notificationPermissionRequested by remember(activeMagnetSource) { mutableStateOf(false) }
+
+    val effectivePlayUrl = if (isTorrentSource) resolvedTorrentStreamUrl.orEmpty() else activeStreamUrl
+    val isUrlAllowed = remember(effectivePlayUrl, isTorrentSource, resolvedTorrentStreamUrl) {
+        if (isTorrentSource) resolvedTorrentStreamUrl != null && isSafeVideoUrl(effectivePlayUrl)
+        else isSafeVideoUrl(effectivePlayUrl)
+    }
     var forceHlsMime by remember(activeStreamUrl) { mutableStateOf(false) }
     var detectedLiveWindow by remember(activeStreamUrl) { mutableStateOf(false) }
     val isLiveMode = isLiveStream || itemType.equals("tv", ignoreCase = true) || detectedLiveWindow
@@ -223,8 +256,8 @@ fun VideoPlayerScreen(
 
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
-    var hasRenderedFirstFrame by remember(activeStreamUrl) { mutableStateOf(false) }
-    var playbackError by remember(activeStreamUrl) { mutableStateOf<String?>(null) }
+    var hasRenderedFirstFrame by remember(activeStreamUrl, torrentRetryNonce) { mutableStateOf(false) }
+    var playbackError by remember(activeStreamUrl, torrentRetryNonce) { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -330,6 +363,13 @@ fun VideoPlayerScreen(
         }
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Continue preparing torrent regardless of permission outcome so playback stays unblocked
+        torrentRetryNonce += 1
+    }
+
     val httpDataSourceFactory = remember {
         DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -344,7 +384,7 @@ fun VideoPlayerScreen(
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
     }
-    val canPrepareStream = isUrlAllowed && !isMagnetOnly
+    val canPrepareStream = isUrlAllowed
     val player: ExoPlayer? = if (canPrepareStream) exoPlayer else null
 
     val latestIsLiveMode by rememberUpdatedState(isLiveMode)
@@ -353,7 +393,7 @@ fun VideoPlayerScreen(
     val latestForceHlsMime by rememberUpdatedState(forceHlsMime)
     val latestMovieId by rememberUpdatedState(movieId)
     val latestActiveStreamUrl by rememberUpdatedState(activeStreamUrl)
-    val latestIsMagnetOnly by rememberUpdatedState(isMagnetOnly)
+    val latestIsTorrentSource by rememberUpdatedState(isTorrentSource)
     val latestCurrentTitle by rememberUpdatedState(currentTitle)
     val latestCurrentPosterUrl by rememberUpdatedState(currentPosterUrl)
     val latestCurrentBackdropUrl by rememberUpdatedState(currentBackdropUrl)
@@ -418,7 +458,7 @@ fun VideoPlayerScreen(
         exoPlayer.addListener(listener)
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onDispose {
-            if (!latestIsLiveMode && latestMovieId.isNotBlank() && latestActiveStreamUrl.isNotBlank() && !latestIsMagnetOnly) {
+            if (!latestIsLiveMode && latestMovieId.isNotBlank() && latestActiveStreamUrl.isNotBlank()) {
                 historyViewModel.saveProgress(
                     latestMovieId,
                     latestCurrentTitle,
@@ -436,15 +476,100 @@ fun VideoPlayerScreen(
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             exoPlayer.release()
+            TorrentStreamer.stop()
+            runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
             playerViewModel.cancelOngoingLoads()
             latestActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
-    LaunchedEffect(activeStreamUrl, activeRequestHeaders, allSubtitles, forceHlsMime, isLiveMode, isUrlAllowed, isMagnetOnly) {
+    LaunchedEffect(activeMagnetSource, torrentRetryNonce) {
+        val magnet = activeMagnetSource
+        if (magnet == null) {
+            isPreparingTorrent = false
+            torrentPrepareError = null
+            resolvedTorrentStreamUrl = null
+            TorrentStreamer.stop()
+            runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
+            return@LaunchedEffect
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !notificationPermissionRequested &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionRequested = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return@LaunchedEffect
+        }
+
+        torrentPrepareError = null
+        resolvedTorrentStreamUrl = null
+        torrentProgress = 0f
+        isPreparingTorrent = true
+
+        val wifiOnly = CinemaHubPreferences.isWifiOnlyDownloads(context)
+        if (wifiOnly && !TorrentNetworkGuard.isOnWifiOrUnmeteredLan(context)) {
+            isPreparingTorrent = false
+            torrentPrepareError = AppStrings.current().torrentWifiOnlyBlockedError
+            TorrentStreamer.stop()
+            runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
+            return@LaunchedEffect
+        }
+
+        runCatching {
+            ContextCompat.startForegroundService(context, Intent(context, TorrentService::class.java))
+        }
+
+        val prepareJob = lifecycleOwner.lifecycleScope.launch {
+            try {
+                val localStreamUrl = withContext(Dispatchers.IO) {
+                    TorrentStreamer.prepare(magnet, context.cacheDir)
+                }
+                resolvedTorrentStreamUrl = localStreamUrl
+                isPreparingTorrent = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (metaError: TorrentMetadataException) {
+                isPreparingTorrent = false
+                val currentStrings = AppStrings.current()
+                torrentPrepareError = if (metaError.isTimeout) {
+                    currentStrings.torrentTimeoutError
+                } else {
+                    metaError.message?.takeIf(String::isNotBlank) ?: currentStrings.torrentMetadataFailedError
+                }
+                TorrentStreamer.stop()
+                runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
+            } catch (err: Exception) {
+                isPreparingTorrent = false
+                torrentPrepareError = err.message?.takeIf(String::isNotBlank)
+                    ?: AppStrings.current().torrentMetadataFailedError
+                TorrentStreamer.stop()
+                runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
+            }
+        }
+
+        try {
+            while (prepareJob.isActive) {
+                torrentProgress = TorrentStreamer.progress()
+                delay(300L)
+            }
+            prepareJob.join()
+            while (torrentPrepareError == null && !hasRenderedFirstFrame) {
+                torrentProgress = TorrentStreamer.progress()
+                delay(400L)
+            }
+        } finally {
+            if (prepareJob.isActive) {
+                prepareJob.cancel()
+            }
+        }
+    }
+
+    LaunchedEffect(effectivePlayUrl, activeRequestHeaders, allSubtitles, forceHlsMime, isLiveMode, isUrlAllowed, isTorrentSource) {
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
-        if (!isUrlAllowed || isMagnetOnly) {
+        if (!isUrlAllowed || effectivePlayUrl.isBlank()) {
             return@LaunchedEffect
         }
         try {
@@ -453,6 +578,7 @@ fun VideoPlayerScreen(
                 ?: "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
             httpDataSourceFactory.setUserAgent(defaultUa)
             httpDataSourceFactory.setDefaultRequestProperties(activeRequestHeaders)
+            httpDataSourceFactory.setReadTimeoutMs(if (isTorrentSource) 130_000 else 25_000)
 
             val savedPos = if (isLiveMode || skipInitialResume) {
                 0L
@@ -482,11 +608,12 @@ fun VideoPlayerScreen(
                     .build()
             }
 
-            val mediaItemBuilder = MediaItem.Builder()
-                .setUri(Uri.parse(activeStreamUrl))
-                .setSubtitleConfigurations(subtitleConfigs)
+            val mediaItemBuilder = MediaItem.fromUri(Uri.parse(effectivePlayUrl)).buildUpon()
+            if (subtitleConfigs.isNotEmpty()) {
+                mediaItemBuilder.setSubtitleConfigurations(subtitleConfigs)
+            }
 
-            val lowerUrl = activeStreamUrl.lowercase(Locale.ROOT)
+            val lowerUrl = effectivePlayUrl.lowercase(Locale.ROOT)
             when {
                 forceHlsMime || ".m3u8" in lowerUrl || "m3u8" in lowerUrl -> {
                     mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -552,7 +679,7 @@ fun VideoPlayerScreen(
             text = {
                 Column(Modifier.fillMaxWidth()) {
                     LazyColumn(modifier = Modifier.fillMaxWidth().height(240.dp)) {
-                        item {
+                        item(key = "sub_disable", contentType = "subtitle_action") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -574,7 +701,7 @@ fun VideoPlayerScreen(
                             }
                         }
                         if (subtitleTrackOptions.isEmpty()) {
-                            item {
+                            item(key = "sub_empty", contentType = "subtitle_empty") {
                                 Text(
                                     text = if (strings.isRtl) {
                                         "لا توجد مسارات ترجمة محملة حالياً. يمكنك اختيار ملف ترجمة من جهازك أدناه."
@@ -739,7 +866,7 @@ fun VideoPlayerScreen(
 
         // Blurred Poster / Channel Logo Backdrop while video loads before first frame
         PlayerLoadingBackdrop(
-            visible = isUrlAllowed && !isMagnetOnly && playbackError == null && !hasRenderedFirstFrame,
+            visible = (isUrlAllowed || isTorrentSource) && torrentPrepareError == null && playbackError == null && !hasRenderedFirstFrame,
             title = currentTitle,
             posterUrl = currentPosterUrl,
             backdropUrl = currentBackdropUrl,
@@ -756,7 +883,8 @@ fun VideoPlayerScreen(
                 !showSubtitleDialog &&
                 !showSubtitleSettingsDialog &&
                 !showSpeedDialog &&
-                !isMagnetOnly &&
+                !isPreparingTorrent &&
+                torrentPrepareError == null &&
                 isUrlAllowed &&
                 playbackError == null,
             canSeek = !isLiveMode && canPrepareStream && playbackError == null,
@@ -787,7 +915,7 @@ fun VideoPlayerScreen(
 
         // Top Bar
         AnimatedVisibility(
-            visible = !isScreenLocked && (controlsVisible || !isUrlAllowed || playbackError != null || !hasRenderedFirstFrame),
+            visible = !isScreenLocked && (controlsVisible || !isUrlAllowed || isPreparingTorrent || torrentPrepareError != null || playbackError != null || !hasRenderedFirstFrame),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -802,7 +930,7 @@ fun VideoPlayerScreen(
             ) {
                 IconButton(
                     onClick = {
-                        if (!isLiveMode && player != null && movieId.isNotBlank() && activeStreamUrl.isNotBlank() && !isMagnetOnly) {
+                        if (!isLiveMode && player != null && movieId.isNotBlank() && activeStreamUrl.isNotBlank()) {
                             historyViewModel.saveProgress(
                                 movieId,
                                 currentTitle,
@@ -814,6 +942,10 @@ fun VideoPlayerScreen(
                                 currentBackdropUrl,
                                 currentEpisodeLabel
                             )
+                        }
+                        if (isTorrentSource) {
+                            TorrentStreamer.stop()
+                            runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
                         }
                         onBackClick()
                     },
@@ -958,10 +1090,13 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Error / Magnet state
-        if (isMagnetOnly) {
+        // Torrent Preparation Progress / Error / Playback Error states
+        if (isTorrentSource && torrentPrepareError != null) {
             Surface(
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .testTag("torrent_error_card"),
                 color = BackgroundSecondary,
                 shape = RoundedCornerShape(20.dp)
             ) {
@@ -971,44 +1106,81 @@ fun VideoPlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = strings.streamsTorrentChip,
-                        color = TextPrimary,
+                        text = strings.addonsTorrentSourceLabel,
+                        color = ErrorColor,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (strings.isRtl) {
-                            "هذا المصدر يعتمد على بروتوكول Magnet P2P. يمكنك فتحه في تطبيق تورنت خارجي أو ربط Stremio Streaming Server في الإعدادات لتشغيله مباشرة."
-                        } else {
-                            "This source uses Magnet P2P. Open it in an external torrent app or configure a Stremio Streaming Server in Settings for direct playback."
-                        },
-                        color = TextSecondary,
-                        fontSize = 13.sp
+                        text = torrentPrepareError.orEmpty(),
+                        color = TextPrimary,
+                        fontSize = 14.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                torrentPrepareError = null
+                                torrentRetryNonce += 1
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
+                        ) {
+                            Text(strings.retry, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
                         OutlinedButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Magnet URI", magnetUri ?: activeStreamUrl))
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Magnet URI", activeMagnetSource ?: activeStreamUrl))
                             Toast.makeText(context, strings.magnetCopiedToast, Toast.LENGTH_SHORT).show()
                         }) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = TextPrimary)
                             Spacer(Modifier.width(6.dp))
                             Text(strings.copyMagnetLabel, color = TextPrimary)
                         }
-                        Button(
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnetUri ?: activeStreamUrl))
-                                runCatching { context.startActivity(intent) }.onFailure {
-                                    Toast.makeText(context, strings.torrentAppMissingToast, Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
-                        ) {
-                            Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = Color.White)
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.openExternallyLabel, color = Color.White)
-                        }
                     }
+                }
+            }
+        } else if (isTorrentSource && (isPreparingTorrent || (!hasRenderedFirstFrame && playbackError == null))) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .testTag("torrent_preparing_card"),
+                color = BackgroundSecondary.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.18f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(color = PrimaryRed)
+                    Text(
+                        text = strings.torrentPreparingTitle,
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = strings.torrentFetchingMetadataStep,
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    LinearProgressIndicator(
+                        progress = (torrentProgress / 100f).coerceIn(0f, 1f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = PrimaryRed,
+                        trackColor = BackgroundTertiary
+                    )
+                    Text(
+                        text = strings.formatTorrentProgress(torrentProgress),
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("torrent_progress_text")
+                    )
                 }
             }
         } else if (!isUrlAllowed || playbackError != null) {
@@ -1021,14 +1193,19 @@ fun VideoPlayerScreen(
                     text = playbackError ?: strings.playerErrorTitle,
                     color = Color.White
                 )
-                if (isUrlAllowed) {
+                if (isUrlAllowed || isTorrentSource) {
                     Button(
                         onClick = {
                             playbackError = null
                             hasRenderedFirstFrame = false
-                            player?.let {
-                                it.prepare()
-                                it.playWhenReady = true
+                            if (isTorrentSource) {
+                                torrentPrepareError = null
+                                torrentRetryNonce += 1
+                            } else {
+                                player?.let {
+                                    it.prepare()
+                                    it.playWhenReady = true
+                                }
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)

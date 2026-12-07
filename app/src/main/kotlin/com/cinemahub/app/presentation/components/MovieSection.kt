@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,11 @@ import com.cinemahub.app.ui.localization.LocalAppStrings
 import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
+
+private val SectionAccentShape = RoundedCornerShape(50)
+private val SectionAccentBrush = Brush.verticalGradient(
+    colors = listOf(PrimaryRed, AccentGold)
+)
 
 @Composable
 fun SectionHeader(
@@ -44,12 +50,8 @@ fun SectionHeader(
             modifier = Modifier
                 .width(4.dp)
                 .height(20.dp)
-                .clip(RoundedCornerShape(50))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(PrimaryRed, AccentGold)
-                    )
-                )
+                .clip(SectionAccentShape)
+                .background(SectionAccentBrush)
         )
         Spacer(Modifier.width(10.dp))
         Text(
@@ -73,6 +75,7 @@ fun MovieSection(
 ) {
     if (movies.isEmpty()) return
     val strings = LocalAppStrings.current
+
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (onViewAllClick != null) {
             Row(
@@ -85,7 +88,7 @@ fun MovieSection(
                 Box(modifier = Modifier.weight(1f)) {
                     SectionHeader(title = title)
                 }
-                androidx.compose.material3.TextButton(onClick = onViewAllClick) {
+                TextButton(onClick = onViewAllClick) {
                     Text(
                         text = strings.viewAll,
                         color = AccentGold,

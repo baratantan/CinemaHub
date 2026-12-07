@@ -16,11 +16,14 @@ import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.domain.model.Favorite
 import com.cinemahub.app.domain.model.Movie
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -59,7 +62,7 @@ class MovieRepositoryImpl @Inject constructor(
         val items = fetchTmdbHomeCatalog()
         items.forEach { movieDao.insertMovie(it) }
         emit(items)
-    }
+    }.flowOn(Dispatchers.IO)
 
     private suspend fun fetchTmdbHomeCatalog(): List<Movie> = coroutineScope {
         val trendingDeferred = async {
@@ -111,8 +114,9 @@ class MovieRepositoryImpl @Inject constructor(
         includeSeries: Boolean,
         movieSortBy: String,
         tvSortBy: String
-    ): CatalogFetchResult = coroutineScope {
-        var lastError: Throwable? = null
+    ): CatalogFetchResult = withContext(Dispatchers.IO) {
+        coroutineScope {
+            var lastError: Throwable? = null
 
         suspend fun <T> safeCall(block: suspend () -> T): T? {
             return try {
@@ -320,6 +324,7 @@ class MovieRepositoryImpl @Inject constructor(
             throw lastError as Throwable
         }
         result
+        }
     }
 
     private fun filterCachedCatalog(
@@ -359,8 +364,9 @@ class MovieRepositoryImpl @Inject constructor(
         tvSortBy: String = "popularity.desc",
         includeMovies: Boolean = true,
         includeSeries: Boolean = true
-    ): PaginatedCatalogResult = coroutineScope {
-        var lastError: Throwable? = null
+    ): PaginatedCatalogResult = withContext(Dispatchers.IO) {
+        coroutineScope {
+            var lastError: Throwable? = null
 
         suspend fun <T> safeCall(block: suspend () -> T): T? {
             return try {
@@ -389,7 +395,7 @@ class MovieRepositoryImpl @Inject constructor(
                 val items = response?.results.orEmpty()
                     .filter { !it.poster_path.isNullOrBlank() || it.title.isNotBlank() }
                     .map { it.toMovie() }
-                val totalPages = response?.total_pages ?: 1
+                val totalPages = response?.total_pages ?: page
                 PaginatedCatalogResult(
                     items = items,
                     page = page,
@@ -413,7 +419,7 @@ class MovieRepositoryImpl @Inject constructor(
                 val items = response?.results.orEmpty()
                     .filter { !it.poster_path.isNullOrBlank() || it.name.isNotBlank() }
                     .map { it.toCatalogMovie().copy(type = "series") }
-                val totalPages = response?.total_pages ?: 1
+                val totalPages = response?.total_pages ?: page
                 PaginatedCatalogResult(
                     items = items,
                     page = page,
@@ -440,7 +446,7 @@ class MovieRepositoryImpl @Inject constructor(
                 val items = response?.results.orEmpty()
                     .filter { !it.poster_path.isNullOrBlank() || it.name.isNotBlank() }
                     .map { it.toCatalogMovie().copy(type = "anime") }
-                val totalPages = response?.total_pages ?: 1
+                val totalPages = response?.total_pages ?: page
                 PaginatedCatalogResult(
                     items = items,
                     page = page,
@@ -508,14 +514,11 @@ class MovieRepositoryImpl @Inject constructor(
                     moviesRes?.total_pages ?: 1,
                     seriesRes?.total_pages ?: 1
                 )
-                val canFetchMoviesMore = moviesRes != null && page < moviesRes.total_pages
-                val canFetchSeriesMore = seriesRes != null && page < seriesRes.total_pages
-
                 PaginatedCatalogResult(
                     items = interleaved,
                     page = page,
                     totalPages = maxTotalPages,
-                    hasMore = (canFetchMoviesMore || canFetchSeriesMore) && interleaved.isNotEmpty()
+                    hasMore = page < maxTotalPages && interleaved.isNotEmpty()
                 )
             }
         }
@@ -525,17 +528,18 @@ class MovieRepositoryImpl @Inject constructor(
             return@coroutineScope result
         }
 
+        // Local Room fallback only on first page when network returns empty/failed
         if (page == 1) {
             val cached = movieDao.getAllMovies().firstOrNull().orEmpty()
-            val mappedCategory = when (mode) {
-                "movies" -> "أفلام"
-                "series" -> "مسلسلات"
-                "anime" -> "أنمي"
+            val fallbackCategory = when (mode) {
+                "movies" -> "movies"
+                "series" -> "series"
+                "anime" -> "anime"
                 else -> categoryName
             }
             val filtered = filterCachedCatalog(
                 cached = cached,
-                category = mappedCategory,
+                category = fallbackCategory,
                 includeMovies = includeMovies,
                 includeSeries = includeSeries
             )
@@ -547,12 +551,13 @@ class MovieRepositoryImpl @Inject constructor(
                     hasMore = false
                 )
             }
+            if (lastError != null) {
+                throw lastError as Throwable
+            }
         }
 
-        if (lastError != null && page == 1) {
-            throw lastError as Throwable
-        }
         result
+        }
     }
 
     fun searchMovies(query: String): Flow<List<Movie>> = flow {
@@ -575,7 +580,7 @@ class MovieRepositoryImpl @Inject constructor(
         }
         results.forEach { movieDao.insertMovie(it) }
         emit(results)
-    }
+    }.flowOn(Dispatchers.IO)
 
     /**
      * Resolves full movie/series details including IMDb ID (tt...) required by Stremio stream addons,
@@ -586,7 +591,8 @@ class MovieRepositoryImpl @Inject constructor(
         itemId: String,
         itemType: String,
         uiLanguageCode: String = CinemaHubPreferences.cachedLanguageCode
-    ): MediaDetailsResult = coroutineScope {
+    ): MediaDetailsResult = withContext(Dispatchers.IO) {
+        coroutineScope {
         val isSeries = !itemType.equals("movie", ignoreCase = true)
         val isArabicUi = uiLanguageCode.equals(CinemaHubPreferences.LANG_AR, ignoreCase = true)
 
@@ -795,13 +801,15 @@ class MovieRepositoryImpl @Inject constructor(
             imdbId = cached?.imdbId ?: itemId.takeIf { it.startsWith("tt") },
             releaseInfoFormatted = sanitizeReleaseRange(cached?.releaseDate.orEmpty())
         )
+        }
     }
 
     suspend fun getSeasonEpisodes(
         tvId: String,
         seasonNumber: Int,
         uiLanguageCode: String = CinemaHubPreferences.cachedLanguageCode
-    ): List<EpisodeInfo> = coroutineScope {
+    ): List<EpisodeInfo> = withContext(Dispatchers.IO) {
+        coroutineScope {
         val isArabicUi = uiLanguageCode.equals(CinemaHubPreferences.LANG_AR, ignoreCase = true)
         if (!tvId.startsWith("tt")) {
             val tmdbId = tvId.toIntOrNull() ?: return@coroutineScope emptyList()
@@ -860,6 +868,7 @@ class MovieRepositoryImpl @Inject constructor(
 
         val meta = addons.getMetaWithEpisodes(tvId, "series") ?: return@coroutineScope emptyList()
         meta.allEpisodes.filter { it.seasonNumber == seasonNumber }
+        }
     }
 
     private fun mapCast(rawCast: List<TmdbCastMember>): List<CastMemberInfo> = rawCast
@@ -998,19 +1007,31 @@ class MovieRepositoryImpl @Inject constructor(
         else -> category.trim().lowercase()
     }
 
-    suspend fun addToFavorites(movie: Movie) =
-        favoriteDao.addFavorite(Favorite(movie.id, movie.title, movie.posterUrl, movie.type))
+    suspend fun addToFavorites(movie: Movie) = withContext(Dispatchers.IO) {
+        favoriteDao.addFavorite(
+            Favorite(
+                id = movie.id,
+                title = movie.title,
+                posterUrl = movie.posterUrl,
+                itemType = movie.type,
+                sourceAddonUrl = movie.sourceAddonUrl
+            )
+        )
+    }
 
-    suspend fun removeFromFavorites(movieId: String, type: String) =
+    suspend fun removeFromFavorites(movieId: String, type: String) = withContext(Dispatchers.IO) {
         favoriteDao.deleteFavoriteById(movieId, type)
+    }
 
     fun isFavorite(movieId: String, type: String): Flow<Boolean> =
-        favoriteDao.isFavorite(movieId, type)
+        favoriteDao.isFavorite(movieId, type).flowOn(Dispatchers.IO)
 
     fun getFavorites(): Flow<List<Favorite>> =
-        favoriteDao.getFavorites()
+        favoriteDao.getFavorites().flowOn(Dispatchers.IO)
 
-    suspend fun insertMovie(movie: Movie) = movieDao.insertMovie(movie)
+    suspend fun insertMovie(movie: Movie) = withContext(Dispatchers.IO) {
+        movieDao.insertMovie(movie)
+    }
 
     private companion object {
         val YEAR_REGEX = Regex("""\b\d{4}\b""")

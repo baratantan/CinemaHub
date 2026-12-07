@@ -57,7 +57,9 @@ fun SettingsScreen(
     var serverSavedFeedback by remember { mutableStateOf(false) }
 
     val enabledAddonsCount = addons.count { it.isEnabled }
-    val streamAddonsCount = addons.count { it.isEnabled && "stream" in it.resources }
+    val streamAddonsCount = addons.count {
+        it.isEnabled && ("stream" in it.resources || "torrent" in it.resources)
+    }
 
     Column(
         Modifier

@@ -14,6 +14,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class AddonSourceType {
+    STANDARD,
+    TORRENT
+}
+
 @HiltViewModel
 class AddonsViewModel @Inject constructor(
     private val addonRepository: StremioAddonRepository
@@ -21,6 +26,9 @@ class AddonsViewModel @Inject constructor(
 
     val addons: StateFlow<List<StremioAddonEntity>> = addonRepository.observeAllAddons()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _selectedSourceType = MutableStateFlow(AddonSourceType.STANDARD)
+    val selectedSourceType: StateFlow<AddonSourceType> = _selectedSourceType.asStateFlow()
 
     private val _urlInput = MutableStateFlow("")
     val urlInput: StateFlow<String> = _urlInput.asStateFlow()
@@ -30,6 +38,9 @@ class AddonsViewModel @Inject constructor(
 
     private val _refreshingBaseUrl = MutableStateFlow<String?>(null)
     val refreshingBaseUrl: StateFlow<String?> = _refreshingBaseUrl.asStateFlow()
+
+    private val _removingBaseUrl = MutableStateFlow<String?>(null)
+    val removingBaseUrl: StateFlow<String?> = _removingBaseUrl.asStateFlow()
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
@@ -43,13 +54,22 @@ class AddonsViewModel @Inject constructor(
         }
     }
 
+    fun selectSourceType(type: AddonSourceType) {
+        _selectedSourceType.value = type
+        _errorMessage.value = null
+        _statusMessage.value = null
+    }
+
     fun updateUrlInput(value: String) {
         _urlInput.value = value
         _errorMessage.value = null
         _statusMessage.value = null
     }
 
-    fun installAddon(rawUrl: String = _urlInput.value) {
+    fun installAddon(
+        rawUrl: String = _urlInput.value,
+        forceTorrentSource: Boolean = _selectedSourceType.value == AddonSourceType.TORRENT
+    ) {
         val strings = AppStrings.current()
         val trimmed = rawUrl.trim()
         if (trimmed.isBlank()) {
@@ -60,7 +80,7 @@ class AddonsViewModel @Inject constructor(
             _isInstalling.value = true
             _errorMessage.value = null
             _statusMessage.value = null
-            val result = addonRepository.installAddon(trimmed)
+            val result = addonRepository.installAddon(trimmed, asTorrentSource = forceTorrentSource)
             result.onSuccess { installed ->
                 _urlInput.value = ""
                 val channelCount = addonRepository.liveCatalogState.value.channels
@@ -92,9 +112,16 @@ class AddonsViewModel @Inject constructor(
     }
 
     fun removeAddon(baseUrl: String) {
+        if (_removingBaseUrl.value == baseUrl) return
         viewModelScope.launch {
-            addonRepository.removeAddon(baseUrl)
-            _statusMessage.value = AppStrings.current().addonsRemovedStatus
+            _removingBaseUrl.value = baseUrl
+            _errorMessage.value = null
+            try {
+                addonRepository.removeAddon(baseUrl)
+                _statusMessage.value = AppStrings.current().addonsRemovedStatus
+            } finally {
+                _removingBaseUrl.value = null
+            }
         }
     }
 

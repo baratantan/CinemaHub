@@ -15,5 +15,6 @@ data class Series(
     val rating: Double = 0.0,
     val totalEpisodes: Int = 0,
     val genre: List<String> = emptyList(),
-    val videoUrl: String? = null
+    val videoUrl: String? = null,
+    val sourceAddonUrl: String? = null
 )

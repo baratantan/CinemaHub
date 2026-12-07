@@ -55,6 +55,21 @@ data class BottomNavItem(
     val testTag: String
 )
 
+private val NavPillShape = RoundedCornerShape(50)
+private val NavBorderBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.24f),
+        Color.White.copy(alpha = 0.06f)
+    )
+)
+private val NavBackgroundBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xDF161A28),
+        Color(0xE80C0E16)
+    )
+)
+private val LibrarySubRoutes = setOf("favorites", "watch_history", "settings")
+
 @Composable
 fun CinemaHubBottomNavigation(
     currentRoute: String,
@@ -62,14 +77,16 @@ fun CinemaHubBottomNavigation(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val items = listOf(
-        BottomNavItem(strings.navHome, Icons.Filled.Home, Icons.Outlined.Home, "home", "nav_home"),
-        BottomNavItem(strings.navSearch, Icons.Filled.Search, Icons.Filled.Search, "search", "nav_search"),
-        BottomNavItem(strings.navAddons, Icons.Filled.Extension, Icons.Outlined.Extension, "addons_manager", "nav_addons"),
-        BottomNavItem(strings.navLibrary, Icons.Filled.Bookmarks, Icons.Outlined.Bookmarks, "library", "nav_library")
-    )
+    val items = remember(strings) {
+        listOf(
+            BottomNavItem(strings.navHome, Icons.Filled.Home, Icons.Outlined.Home, "home", "nav_home"),
+            BottomNavItem(strings.navSearch, Icons.Filled.Search, Icons.Filled.Search, "search", "nav_search"),
+            BottomNavItem(strings.navAddons, Icons.Filled.Extension, Icons.Outlined.Extension, "addons_manager", "nav_addons"),
+            BottomNavItem(strings.navLibrary, Icons.Filled.Bookmarks, Icons.Outlined.Bookmarks, "library", "nav_library")
+        )
+    }
 
-    val pillShape = RoundedCornerShape(50)
+    val pillShape = NavPillShape
 
     Box(
         modifier = modifier
@@ -92,24 +109,12 @@ fun CinemaHubBottomNavigation(
             color = Color.Transparent,
             border = BorderStroke(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.06f)
-                    )
-                )
+                brush = NavBorderBrush
             )
         ) {
             Box(
                 modifier = Modifier
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xDF161A28),
-                                Color(0xE80C0E16)
-                            )
-                        )
-                    )
+                    .background(NavBackgroundBrush)
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Row(
@@ -119,7 +124,7 @@ fun CinemaHubBottomNavigation(
                     ) {
                         items.forEach { item ->
                             val selected = currentRoute == item.route ||
-                                (item.route == "library" && currentRoute in setOf("favorites", "watch_history", "settings"))
+                                (item.route == "library" && currentRoute in LibrarySubRoutes)
                             val iconTint by animateColorAsState(
                                 targetValue = if (selected) Color.White else TextSecondary,
                                 animationSpec = spring(),

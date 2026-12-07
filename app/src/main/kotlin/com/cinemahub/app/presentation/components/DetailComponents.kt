@@ -59,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,6 +106,14 @@ const val STREAM_FILTER_ALL = "__ALL__"
 const val STREAM_FILTER_OTHER = "__OTHER__"
 
 private val streamQualityFilterKeys = listOf(STREAM_FILTER_ALL, "4K", "1080p", "720p", STREAM_FILTER_OTHER)
+private val YEAR_RANGE_REGEX = Regex("""^(\d{4})\s*-\s*([^\d].+)$""")
+private val CastPlaceholderBrush = Brush.linearGradient(
+    listOf(BackgroundSecondary, BackgroundTertiary)
+)
+private val TrailerCardShape = RoundedCornerShape(16.dp)
+private val TrailerScrimBrush = Brush.verticalGradient(
+    listOf(Color(0x22000000), Color(0x9907080D))
+)
 
 fun detectTextDirection(text: String): TextDirection {
     var rtlCount = 0
@@ -178,13 +187,16 @@ fun CastSection(
                     ) {
                         if (member.profileUrl.isNotBlank()) {
                             val context = LocalContext.current
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
+                            val profileRequest = remember(context, member.profileUrl) {
+                                ImageRequest.Builder(context)
                                     .data(member.profileUrl)
                                     .size(200, 200)
                                     .precision(Precision.INEXACT)
                                     .crossfade(true)
-                                    .build(),
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = profileRequest,
                                 contentDescription = member.name,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -196,11 +208,7 @@ fun CastSection(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(BackgroundSecondary, BackgroundTertiary)
-                                        )
-                                    ),
+                                    .background(CastPlaceholderBrush),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -258,14 +266,23 @@ fun TrailersSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(trailers, key = { it.id }) { trailer ->
+                val context = LocalContext.current
+                val thumbRequest = remember(context, trailer.thumbnailUrl) {
+                    ImageRequest.Builder(context)
+                        .data(trailer.thumbnailUrl)
+                        .size(560, 320)
+                        .precision(Precision.INEXACT)
+                        .crossfade(true)
+                        .build()
+                }
                 Surface(
                     modifier = Modifier
                         .width(236.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(TrailerCardShape)
                         .clickable { onTrailerClick(trailer) }
                         .testTag("trailer_card_${trailer.youtubeKey}"),
                     color = BackgroundSecondary,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = TrailerCardShape,
                     border = BorderStroke(0.8.dp, GlassBorder)
                 ) {
                     Column {
@@ -274,14 +291,8 @@ fun TrailersSection(
                                 .fillMaxWidth()
                                 .height(132.dp)
                         ) {
-                            val context = LocalContext.current
                             AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(trailer.thumbnailUrl)
-                                    .size(560, 320)
-                                    .precision(Precision.INEXACT)
-                                    .crossfade(true)
-                                    .build(),
+                                model = thumbRequest,
                                 contentDescription = trailer.name,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
@@ -290,14 +301,7 @@ fun TrailersSection(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color(0x22000000),
-                                                Color(0x9907080D)
-                                            )
-                                        )
-                                    )
+                                    .background(TrailerScrimBrush)
                             )
                             Surface(
                                 modifier = Modifier
@@ -453,8 +457,7 @@ fun DetailsInfoTable(
 
 private fun formatBidirectionalReleaseValue(value: String): String {
     // Isolate leading 4-digit year in mixed strings like "2023 - مستمر" so RTL BiDi never flips the dash
-    val regex = Regex("""^(\d{4})\s*-\s*([^\d].+)$""")
-    val match = regex.matchEntire(value.trim()) ?: return value
+    val match = YEAR_RANGE_REGEX.matchEntire(value.trim()) ?: return value
     val year = match.groupValues[1]
     val suffix = match.groupValues[2]
     return "\u2066$year\u2069 - $suffix"
@@ -607,7 +610,7 @@ fun StreamsModalBottomSheet(
             if (allStreams.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(streamQualityFilterKeys) { qualityKey ->
+                    items(streamQualityFilterKeys, key = { "sheet_q_$it" }) { qualityKey ->
                         val selected = selectedQuality == qualityKey ||
                             (qualityKey == STREAM_FILTER_ALL && (selectedQuality == "الكل" || selectedQuality == "All")) ||
                             (qualityKey == STREAM_FILTER_OTHER && (selectedQuality == "أخرى" || selectedQuality == "Other"))
@@ -637,7 +640,7 @@ fun StreamsModalBottomSheet(
                 if (availableAddons.size > 1) {
                     Spacer(Modifier.height(6.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
+                        item(key = "sheet_addon_all") {
                             val allAddonsSelected = selectedAddon == STREAM_FILTER_ALL ||
                                 selectedAddon == "الكل" ||
                                 selectedAddon == "All"
@@ -654,7 +657,7 @@ fun StreamsModalBottomSheet(
                                 )
                             )
                         }
-                        items(availableAddons) { addonName ->
+                        items(availableAddons, key = { "sheet_addon_$it" }) { addonName ->
                             FilterChip(
                                 selected = selectedAddon == addonName,
                                 onClick = { onSelectAddon(addonName) },
@@ -822,7 +825,7 @@ private fun StreamOptionCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = {
-                if (stream.isDirectPlayable) onPlay() else onSelect()
+                if (stream.canStreamInApp) onPlay() else onSelect()
             })
             .testTag("stream_card_${stream.addonName}"),
         colors = CardDefaults.cardColors(
@@ -879,7 +882,7 @@ private fun StreamOptionCard(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = if (stream.isDirectPlayable) strings.streamsDirectChip else "Torrent / Magnet",
+                        text = if (stream.isDirectPlayable) strings.streamsDirectChip else strings.addonsTorrentSourceLabel,
                         color = if (stream.isDirectPlayable) SuccessColor else AccentGold,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -911,27 +914,57 @@ private fun StreamOptionCard(
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (stream.isDirectPlayable) {
-                    Button(
-                        onClick = onPlay,
-                        modifier = Modifier.fillMaxWidth().height(42.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
-                        shape = RoundedCornerShape(10.dp)
+            if (stream.canStreamInApp) {
+                Button(
+                    onClick = onPlay,
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (stream.isDirectPlayable) strings.streamsPlayInPlayer else strings.watchNow,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (!stream.magnetUri.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.streamsPlayInPlayer, color = Color.White, fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = onCopyMagnet,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.copyMagnetLabel, color = TextPrimary, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenMagnetExternal,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.openExternallyLabel, color = TextPrimary, fontSize = 12.sp)
+                        }
                     }
-                } else {
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedButton(
                         onClick = onCopyMagnet,
                         modifier = Modifier.weight(1f),

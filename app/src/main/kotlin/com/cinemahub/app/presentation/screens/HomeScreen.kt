@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -41,7 +40,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -83,7 +81,6 @@ import com.cinemahub.app.ui.theme.AccentGold
 import com.cinemahub.app.ui.theme.BackgroundPrimary
 import com.cinemahub.app.ui.theme.BackgroundSecondary
 import com.cinemahub.app.ui.theme.BackgroundTertiary
-import com.cinemahub.app.ui.theme.ErrorColor
 import com.cinemahub.app.ui.theme.GlassBorder
 import com.cinemahub.app.ui.theme.PrimaryRed
 import com.cinemahub.app.ui.theme.TextPrimary
@@ -302,6 +299,9 @@ fun HomeScreen(
         }
     }
 
+    val hasActiveFilter = selectedTypeFilter != HomeTypeFilter.ALL ||
+        selectedSortOption != HomeSortOption.MOST_POPULAR
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -309,30 +309,13 @@ fun HomeScreen(
     ) {
         if (isLoading && heroMovies.isEmpty()) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color = PrimaryRed,
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Text(
-                        text = strings.loading,
-                        color = TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                CircularProgressIndicator(color = PrimaryRed, strokeWidth = 3.dp)
             }
             FloatingTopBrandOverlay(
-                hasActiveFilter = selectedTypeFilter != HomeTypeFilter.ALL ||
-                    selectedSortOption != HomeSortOption.MOST_POPULAR,
+                hasActiveFilter = hasActiveFilter,
                 onFilterClick = { showFilterSheet = true },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
@@ -343,9 +326,8 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = 100.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-            // Full-bleed Hero Carousel with floating brand bar overlay
-            if (heroMovies.isNotEmpty()) {
-                item(key = "home_hero") {
+                // 1. Top Hero Carousel (with floating brand bar & filter button)
+                item(key = "hero_carousel", contentType = "hero") {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         CinematicHeroCarousel(
                             movies = heroMovies,
@@ -354,26 +336,15 @@ fun HomeScreen(
                             onToggleFavorite = viewModel::toggleFavorite
                         )
                         FloatingTopBrandOverlay(
-                            hasActiveFilter = selectedTypeFilter != HomeTypeFilter.ALL ||
-                                selectedSortOption != HomeSortOption.MOST_POPULAR,
+                            hasActiveFilter = hasActiveFilter,
                             onFilterClick = { showFilterSheet = true },
                             modifier = Modifier.align(Alignment.TopCenter)
                         )
                     }
                 }
-            } else {
-                item(key = "home_brand_overlay") {
-                    FloatingTopBrandOverlay(
-                        hasActiveFilter = selectedTypeFilter != HomeTypeFilter.ALL ||
-                            selectedSortOption != HomeSortOption.MOST_POPULAR,
-                        onFilterClick = { showFilterSheet = true }
-                    )
-                }
-            }
 
-            // TMDB-connected Categories bar
-            item(key = "home_categories_bar") {
-                Column(Modifier.fillMaxWidth()) {
+                // 2. TMDB-connected Categories bar
+                item(key = "categories_bar", contentType = "categories") {
                     LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -417,261 +388,244 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
 
-                    if (isCategoryLoading) {
+                if (isCategoryLoading) {
+                    item(key = "category_loading", contentType = "loading") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            CircularProgressIndicator(
+                                color = PrimaryRed,
+                                strokeWidth = 2.2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = strings.formatLoadingTitle(strings.categoryLabel(selectedCategory)),
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                if (selectedCategory == "channels" || selectedCategory == "قنوات") {
+                    liveChannelsTabItems(
+                        channels = liveChannels,
+                        genres = liveGenres,
+                        selectedGenre = selectedLiveGenre,
+                        searchQuery = liveSearchQuery,
+                        supportsSearch = liveSupportsSearch,
+                        hasTvAddons = hasTvAddons,
+                        isLoading = isLiveLoading,
+                        resolvingChannelId = resolvingChannelId,
+                        errorMessage = liveErrorMessage,
+                        onSearchChange = viewModel::updateLiveSearchQuery,
+                        onSelectGenre = viewModel::selectLiveGenre,
+                        onChannelClick = { channel ->
+                            viewModel.playLiveChannel(channel, onPlayLiveChannel)
+                        },
+                        onRefreshClick = { viewModel.refreshLiveChannels(forceRefresh = true) },
+                        onOpenAddonsManager = onOpenAddonsManager
+                    )
+                } else {
+                    if (errorMessage != null) {
+                        item(key = "home_error_banner", contentType = "error") {
                             Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                                    .testTag("home_error_banner"),
                                 color = BackgroundSecondary,
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(0.75.dp, GlassBorder)
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, GlassBorder)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    CircularProgressIndicator(
-                                        color = PrimaryRed,
-                                        strokeWidth = 2.2.dp,
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .testTag("category_loading_indicator")
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CloudOff,
+                                            contentDescription = null,
+                                            tint = PrimaryRed
+                                        )
+                                        Text(
+                                            text = strings.homeLoadErrorTitle,
+                                            color = TextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                     Text(
-                                        text = strings.formatLoadingTitle(strings.categoryLabel(selectedCategory)),
+                                        text = errorMessage.orEmpty(),
                                         color = TextSecondary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontSize = 13.sp
                                     )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = { viewModel.refreshMovies() },
+                                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
+                                            shape = RoundedCornerShape(50)
+                                        ) {
+                                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.size(6.dp))
+                                            Text(strings.retry, color = Color.White, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onOpenAddonsManager,
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, GlassBorder)
+                                        ) {
+                                            Text(strings.manageAddonsLabel, color = TextPrimary)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            if (errorMessage != null) {
-                item(key = "home_error_banner") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        color = BackgroundSecondary,
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.dp, GlassBorder)
-                    ) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Filled.CloudOff,
-                                contentDescription = null,
-                                tint = TextSecondary,
-                                modifier = Modifier.padding(bottom = 10.dp)
+                    // 3. Continue Watching
+                    if (continueItems.isNotEmpty()) {
+                        item(key = "continue_watching", contentType = "continue_watching") {
+                            ContinueWatchingSection(
+                                items = continueItems,
+                                onItemClick = onContinueWatching
                             )
-                            Text(strings.homeLoadErrorTitle, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                errorMessage.orEmpty(),
-                                color = TextSecondary,
-                                modifier = Modifier.padding(top = 6.dp),
-                                fontSize = 13.sp
+                        }
+                    }
+
+                    // 4. Live TV Horizontal Section on Home (when TV addon channels are available)
+                    if (displayedCategory == "all" && liveChannels.isNotEmpty()) {
+                        item(key = "live_channels_row", contentType = "live_channels") {
+                            LiveChannelsHorizontalSection(
+                                channels = liveChannels,
+                                resolvingChannelId = resolvingChannelId,
+                                onChannelClick = onOpenLiveChannelStreams,
+                                onViewAllClick = onOpenLiveTv
                             )
-                            TextButton(
-                                onClick = { viewModel.refreshMovies() },
-                                modifier = Modifier.padding(top = 8.dp)
-                            ) {
-                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = PrimaryRed)
-                                Spacer(Modifier.width(6.dp))
-                                Text(strings.retry, color = PrimaryRed, fontWeight = FontWeight.Bold)
-                            }
                         }
                     }
+
+                    // 5. Catalog Sections (respecting category, type, and sort filters, capped at 16 per horizontal row)
+                    if (trendingMovies.isNotEmpty()) {
+                        item(key = "section_trending_movies", contentType = "movie_section") {
+                            val title = when (displayedCategory) {
+                                "movies", "أفلام" -> if (strings.isRtl) "أفلام رائجة هذا الأسبوع" else "Trending Movies This Week"
+                                "all", "الكل" -> strings.sectionTrendingMovies
+                                else -> if (strings.isRtl) "أفلام ${strings.categoryLabel(displayedCategory)}" else "${strings.categoryLabel(displayedCategory)} Movies"
+                            }
+                            val rowMovies = remember(trendingMovies) { trendingMovies.take(16) }
+                            MovieSection(
+                                title = title,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenMovies
+                            )
+                        }
+                    }
+
+                    if (popularMovies.isNotEmpty()) {
+                        item(key = "section_popular_movies", contentType = "movie_section") {
+                            val rowMovies = remember(popularMovies) { popularMovies.take(16) }
+                            MovieSection(
+                                title = strings.sectionPopularMovies,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenMovies
+                            )
+                        }
+                    }
+
+                    if (latestSeries.isNotEmpty()) {
+                        item(key = "section_latest_series", contentType = "movie_section") {
+                            val title = when (displayedCategory) {
+                                "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات رائجة هذا الأسبوع" else "Trending Series This Week"
+                                "all", "الكل" -> strings.sectionLatestSeries
+                                else -> if (strings.isRtl) "مسلسلات ${strings.categoryLabel(displayedCategory)}" else "${strings.categoryLabel(displayedCategory)} Series"
+                            }
+                            val rowMovies = remember(latestSeries) { latestSeries.take(16) }
+                            MovieSection(
+                                title = title,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenSeries
+                            )
+                        }
+                    }
+
+                    if (popularSeries.isNotEmpty()) {
+                        item(key = "section_popular_series", contentType = "movie_section") {
+                            val rowMovies = remember(popularSeries) { popularSeries.take(16) }
+                            MovieSection(
+                                title = strings.sectionPopularSeries,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenSeries
+                            )
+                        }
+                    }
+
+                    if (topRated.isNotEmpty()) {
+                        item(key = "section_top_rated", contentType = "movie_section") {
+                            val title = when (displayedCategory) {
+                                "movies", "أفلام" -> if (strings.isRtl) "أفلام الأعلى تقييماً" else "Top Rated Movies"
+                                "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات الأعلى تقييماً" else "Top Rated Series"
+                                else -> strings.sectionTopRated
+                            }
+                            val rowMovies = remember(topRated) { topRated.take(16) }
+                            MovieSection(
+                                title = title,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite
+                            )
+                        }
+                    }
+
+                    if (anime.isNotEmpty()) {
+                        item(key = "section_anime", contentType = "movie_section") {
+                            val rowMovies = remember(anime) { anime.take(16) }
+                            MovieSection(
+                                title = strings.sectionAnime,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenAnime
+                            )
+                        }
+                    }
+                }
+
+                item(key = "home_bottom_spacer", contentType = "spacer") {
+                    Spacer(Modifier.navigationBarsPadding().height(28.dp))
                 }
             }
-
-            if (selectedCategory == "channels" || selectedCategory == "قنوات") {
-                liveChannelsTabItems(
-                    channels = liveChannels,
-                    genres = liveGenres,
-                    selectedGenre = selectedLiveGenre,
-                    searchQuery = liveSearchQuery,
-                    supportsSearch = liveSupportsSearch,
-                    hasTvAddons = hasTvAddons,
-                    isLoading = isLiveLoading,
-                    resolvingChannelId = resolvingChannelId,
-                    errorMessage = liveErrorMessage,
-                    onSearchChange = viewModel::updateLiveSearchQuery,
-                    onSelectGenre = viewModel::selectLiveGenre,
-                    onChannelClick = { channel ->
-                        viewModel.playLiveChannel(channel, onPlayLiveChannel)
-                    },
-                    onRefreshClick = { viewModel.refreshLiveChannels(forceRefresh = true) },
-                    onOpenAddonsManager = onOpenAddonsManager
-                )
-            } else {
-                // 16:9 Continue Watching Section
-                if (continueItems.isNotEmpty()) {
-                    item(key = "home_continue_watching") {
-                        ContinueWatchingSection(
-                            items = continueItems,
-                            onItemClick = onContinueWatching
-                        )
-                    }
-                }
-
-                // Live TV Channels quick row when IPTV / Live TV addons are installed
-                if ((selectedCategory == "all" || selectedCategory == "الكل") && liveChannels.isNotEmpty()) {
-                    if (liveErrorMessage != null) {
-                        item(key = "home_live_error") {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                                color = ErrorColor.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(0.75.dp, ErrorColor.copy(alpha = 0.45f))
-                            ) {
-                                Text(
-                                    text = liveErrorMessage.orEmpty(),
-                                    color = ErrorColor,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(14.dp)
-                                )
-                            }
-                        }
-                    }
-                    item(key = "home_live_channels_row") {
-                        LiveChannelsHorizontalSection(
-                            channels = liveChannels,
-                            resolvingChannelId = resolvingChannelId,
-                            onChannelClick = onOpenLiveChannelStreams,
-                            onViewAllClick = onOpenLiveTv
-                        )
-                    }
-                }
-
-                // Catalog Rows dynamically matching loaded TMDB category & type filter
-                if (trendingMovies.isNotEmpty()) {
-                    val moviesTitle = when (displayedCategory) {
-                        "movies", "أفلام" -> if (strings.isRtl) "أفلام رائجة هذا الأسبوع" else "Trending Movies This Week"
-                        "all", "الكل" -> strings.sectionTrendingMovies
-                        else -> if (strings.isRtl) {
-                            "أفلام ${strings.categoryLabel(displayedCategory)}"
-                        } else {
-                            "${strings.categoryLabel(displayedCategory)} Movies"
-                        }
-                    }
-                    item(key = "home_trending_movies") {
-                        MovieSection(
-                            title = moviesTitle,
-                            movies = trendingMovies,
-                            favoriteKeys = favoriteKeys,
-                            onMovieClick = onMovieClick,
-                            onFavoriteClick = viewModel::toggleFavorite,
-                            onViewAllClick = onOpenMovies,
-                            isItemClickable = true
-                        )
-                    }
-                }
-
-                if (popularMovies.isNotEmpty()) {
-                    item(key = "home_popular_movies") {
-                        MovieSection(
-                            title = strings.sectionPopularMovies,
-                            movies = popularMovies,
-                            favoriteKeys = favoriteKeys,
-                            onMovieClick = onMovieClick,
-                            onFavoriteClick = viewModel::toggleFavorite,
-                            onViewAllClick = onOpenMovies,
-                            isItemClickable = true
-                        )
-                    }
-                }
-
-                if (latestSeries.isNotEmpty()) {
-                    val seriesTitle = when (displayedCategory) {
-                        "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات رائجة هذا الأسبوع" else "Trending Series This Week"
-                        "all", "الكل" -> strings.sectionLatestSeries
-                        else -> if (strings.isRtl) {
-                            "مسلسلات ${strings.categoryLabel(displayedCategory)}"
-                        } else {
-                            "${strings.categoryLabel(displayedCategory)} Series"
-                        }
-                    }
-                    item(key = "home_latest_series") {
-                        MovieSection(
-                            title = seriesTitle,
-                            movies = latestSeries,
-                            favoriteKeys = favoriteKeys,
-                            onMovieClick = onMovieClick,
-                            onFavoriteClick = viewModel::toggleFavorite,
-                            onViewAllClick = onOpenSeries,
-                            isItemClickable = true
-                        )
-                    }
-                }
-
-                if (popularSeries.isNotEmpty()) {
-                    item(key = "home_popular_series") {
-                        MovieSection(
-                            title = strings.sectionPopularSeries,
-                            movies = popularSeries,
-                            favoriteKeys = favoriteKeys,
-                            onMovieClick = onMovieClick,
-                            onFavoriteClick = viewModel::toggleFavorite,
-                            onViewAllClick = onOpenSeries,
-                            isItemClickable = true
-                        )
-                    }
-                }
-
-                if (topRated.isNotEmpty()) {
-                    val topRatedTitle = when (displayedCategory) {
-                        "movies", "أفلام" -> if (strings.isRtl) "أفلام الأعلى تقييماً" else "Top Rated Movies"
-                        "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات الأعلى تقييماً" else "Top Rated Series"
-                        else -> strings.sectionTopRated
-                    }
-                    item(key = "home_top_rated") {
-                        MovieSection(
-                            title = topRatedTitle,
-                            movies = topRated,
-                            favoriteKeys = favoriteKeys,
-                            onMovieClick = onMovieClick,
-                            onFavoriteClick = viewModel::toggleFavorite,
-                            isItemClickable = true
-                        )
-                    }
-                }
-
-                if (anime.isNotEmpty()) {
-                    item(key = "home_anime") {
-                        MovieSection(
-                            title = strings.sectionAnime,
-                            movies = anime,
-                            favoriteKeys = favoriteKeys,
-                            onMovieClick = onMovieClick,
-                            onFavoriteClick = viewModel::toggleFavorite,
-                            onViewAllClick = onOpenAnime,
-                            isItemClickable = true
-                        )
-                    }
-                }
-            }
-
-            item(key = "home_bottom_spacer") { Spacer(Modifier.navigationBarsPadding().height(28.dp)) }
-        }
         }
     }
 }
+
+private val BrandWordmarkBrush = Brush.linearGradient(
+    colors = listOf(Color.White, AccentGold)
+)
+private val TopPillShape = RoundedCornerShape(50)
 
 @Composable
 private fun FloatingTopBrandOverlay(
@@ -690,7 +644,7 @@ private fun FloatingTopBrandOverlay(
     ) {
         Surface(
             color = Color(0x9907080D),
-            shape = RoundedCornerShape(50),
+            shape = TopPillShape,
             border = BorderStroke(0.75.dp, GlassBorder)
         ) {
             Row(
@@ -709,9 +663,7 @@ private fun FloatingTopBrandOverlay(
                 Text(
                     text = strings.appName,
                     style = TextStyle(
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color.White, AccentGold)
-                        ),
+                        brush = BrandWordmarkBrush,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold
                     )

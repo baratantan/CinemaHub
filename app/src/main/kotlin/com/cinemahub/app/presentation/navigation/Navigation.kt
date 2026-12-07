@@ -1,6 +1,9 @@
 package com.cinemahub.app.presentation.navigation
 
 import android.net.Uri
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -78,15 +81,17 @@ fun CinemaHubApp() {
     val currentRoute = backStackEntry?.destination?.route
     var homeScrollToTopTick by remember { mutableIntStateOf(0) }
 
-    val topLevelRoutes = setOf(
-        Routes.HOME,
-        Routes.SEARCH,
-        Routes.ADDONS_MANAGER,
-        Routes.LIBRARY,
-        Routes.FAVORITES,
-        Routes.WATCH_HISTORY,
-        Routes.SETTINGS
-    )
+    val topLevelRoutes = remember {
+        setOf(
+            Routes.HOME,
+            Routes.SEARCH,
+            Routes.ADDONS_MANAGER,
+            Routes.LIBRARY,
+            Routes.FAVORITES,
+            Routes.WATCH_HISTORY,
+            Routes.SETTINGS
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -96,6 +101,10 @@ fun CinemaHubApp() {
         NavHost(
             navController = navController,
             startDestination = Routes.HOME,
+            enterTransition = { fadeIn(animationSpec = tween(180)) },
+            exitTransition = { fadeOut(animationSpec = tween(140)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(180)) },
+            popExitTransition = { fadeOut(animationSpec = tween(140)) },
             modifier = Modifier.fillMaxSize()
         ) {
             composable(Routes.HOME) {
@@ -111,6 +120,7 @@ fun CinemaHubApp() {
                         PlaybackSessionCache.put(
                             PlaybackPayload(
                                 streamUrl = item.videoUrl,
+                                magnetUri = item.videoUrl.takeIf { it.startsWith("magnet:", ignoreCase = true) },
                                 backdropUrl = item.backdropUrl,
                                 episodeLabel = item.episodeLabel
                             )
@@ -130,7 +140,8 @@ fun CinemaHubApp() {
                                 episodeLabel = channel.addonName,
                                 isLiveStream = true,
                                 fallbackStreams = allStreams,
-                                channelId = channel.id
+                                channelId = channel.id,
+                                addonBaseUrl = stream.addonBaseUrl.ifBlank { channel.addonBaseUrl }
                             )
                         )
                         navController.navigate(
@@ -163,7 +174,8 @@ fun CinemaHubApp() {
                                 title = channel.name,
                                 posterUrl = channel.logoUrl,
                                 backdropUrl = channel.backdropUrl.ifBlank { channel.logoUrl },
-                                liveChannel = channel
+                                liveChannel = channel,
+                                addonBaseUrl = channel.addonBaseUrl
                             )
                         )
                         navController.navigate(streamsRoute(key))
@@ -208,7 +220,8 @@ fun CinemaHubApp() {
                                 title = channel.name,
                                 posterUrl = channel.logoUrl,
                                 backdropUrl = channel.backdropUrl.ifBlank { channel.logoUrl },
-                                liveChannel = channel
+                                liveChannel = channel,
+                                addonBaseUrl = channel.addonBaseUrl
                             )
                         )
                         navController.navigate(streamsRoute(key))
@@ -224,7 +237,8 @@ fun CinemaHubApp() {
                                 episodeLabel = channel.addonName,
                                 isLiveStream = true,
                                 fallbackStreams = allStreams,
-                                channelId = channel.id
+                                channelId = channel.id,
+                                addonBaseUrl = stream.addonBaseUrl.ifBlank { channel.addonBaseUrl }
                             )
                         )
                         navController.navigate(
@@ -257,6 +271,25 @@ fun CinemaHubApp() {
                         if (!navController.popBackStack()) {
                             navController.navigate(Routes.HOME) { launchSingleTop = true }
                         }
+                    },
+                    onPlayMagnet = { magnet ->
+                        val displayName = Uri.parse(magnet).getQueryParameter("dn")
+                            ?.takeIf(String::isNotBlank)
+                            ?: "Torrent"
+                        PlaybackSessionCache.put(
+                            PlaybackPayload(
+                                streamUrl = magnet,
+                                magnetUri = magnet
+                            )
+                        )
+                        navController.navigate(
+                            playerRoute(
+                                url = magnet,
+                                title = displayName,
+                                id = "torrent_${magnet.hashCode()}",
+                                type = "movie"
+                            )
+                        )
                     }
                 )
             }
@@ -268,6 +301,7 @@ fun CinemaHubApp() {
                             PlaybackSessionCache.put(
                                 PlaybackPayload(
                                     streamUrl = item.videoUrl,
+                                    magnetUri = item.videoUrl.takeIf { it.startsWith("magnet:", ignoreCase = true) },
                                     backdropUrl = item.backdropUrl,
                                     episodeLabel = item.episodeLabel
                                 )
@@ -388,7 +422,8 @@ fun CinemaHubApp() {
                                 imdbId = resolvedImdb,
                                 seasonNumber = payload.seasonNumber,
                                 episodeNumber = payload.episodeNumber,
-                                channelId = payload.liveChannel?.id
+                                channelId = payload.liveChannel?.id,
+                                addonBaseUrl = stream.addonBaseUrl.ifBlank { payload.addonBaseUrl.orEmpty() }
                             )
                         )
                         navController.navigate(

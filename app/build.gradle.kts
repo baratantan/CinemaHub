@@ -90,10 +90,14 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.1.1")
     implementation("com.google.accompanist:accompanist-systemuicontroller:0.33.2-alpha")
     implementation("com.google.accompanist:accompanist-pager:0.33.2-alpha")
-    // implementation("org.jsoup:jsoup:1.16.1")
-    // implementation("io.ktor:ktor-client-android:2.3.4")
-    // implementation("io.ktor:ktor-client-core:2.3.4")
-    // implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")
+
+    // In-app BitTorrent streaming engine & local HTTP Range server
+    val libtorrent4jVersion = "2.1.0-39"
+    implementation("org.libtorrent4j:libtorrent4j:$libtorrent4jVersion")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent4jVersion")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:$libtorrent4jVersion")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$libtorrent4jVersion")
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

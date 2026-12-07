@@ -13,4 +13,6 @@ interface SeriesDao {
     @Query("SELECT * FROM series WHERE id = :seriesId") fun getSeries(seriesId: String): Flow<Series?>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSeries(series: Series)
     @Query("SELECT * FROM series WHERE title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE") fun searchSeries(query: String): Flow<List<Series>>
+    @Query("DELETE FROM series WHERE sourceAddonUrl IN (:addonKeys) OR (:baseUrlPrefix != '' AND videoUrl IS NOT NULL AND videoUrl LIKE :baseUrlPrefix || '%')")
+    suspend fun deleteByAddon(addonKeys: List<String>, baseUrlPrefix: String)
 }

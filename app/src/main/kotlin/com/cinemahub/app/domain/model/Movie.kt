@@ -18,5 +18,6 @@ data class Movie(
     val genre: List<String> = emptyList(),
     val videoUrl: String? = null,
     val imdbId: String? = null,
-    val runtimeMinutes: Int = 0
+    val runtimeMinutes: Int = 0,
+    val sourceAddonUrl: String? = null
 )

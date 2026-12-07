@@ -181,7 +181,10 @@ data class AddonStream(
     val isTorrent: Boolean,
     val subtitles: List<StremioSubtitle> = emptyList(),
     val requestHeaders: Map<String, String> = emptyMap()
-)
+) {
+    val canStreamInApp: Boolean
+        get() = isDirectPlayable || !magnetUri.isNullOrBlank()
+}
 
 data class StreamFetchResult(
     val streams: List<AddonStream>,

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,11 +80,13 @@ class MainActivity : ComponentActivity() {
             CinemaHubTheme {
                 CinemaHubLocalizedRoot(language = AppLanguage.fromCode(languageCode)) {
                     val systemUiController = rememberSystemUiController()
-                    systemUiController.setStatusBarColor(color = Color.Transparent, darkIcons = false)
-                    systemUiController.setNavigationBarColor(color = Color.Transparent, darkIcons = false)
+                    SideEffect {
+                        systemUiController.setStatusBarColor(color = Color.Transparent, darkIcons = false)
+                        systemUiController.setNavigationBarColor(color = Color.Transparent, darkIcons = false)
+                    }
                     var showBrandSplash by remember { mutableStateOf(true) }
                     LaunchedEffect(Unit) {
-                        delay(2_250L)
+                        delay(700L)
                         showBrandSplash = false
                     }
                     Surface(modifier = Modifier.background(Color(0xFF07080D))) {

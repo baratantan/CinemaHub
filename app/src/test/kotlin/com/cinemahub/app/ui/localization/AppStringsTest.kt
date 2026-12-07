@@ -93,4 +93,14 @@ class AppStringsTest {
         assertEquals("الموسم 2 • الحلقة 5", ArabicStrings.formatEpisodeHeader(2, 5))
         assertEquals("Season 2 • Episode 5", EnglishStrings.formatEpisodeHeader(2, 5))
     }
+
+    @Test
+    fun `torrent streaming and wifi strings match expected Arabic and English copy`() {
+        assertEquals("التحميل على الواي فاي فقط", ArabicStrings.settingsWifiOnlyTitle)
+        assertEquals("Download on Wi-Fi only", EnglishStrings.settingsWifiOnlyTitle)
+        assertEquals("جارٍ تجهيز البث", ArabicStrings.torrentPreparingNotificationText)
+        assertEquals("Preparing stream", EnglishStrings.torrentPreparingNotificationText)
+        assertEquals("تورنت", ArabicStrings.addonsTorrentSourceLabel)
+        assertEquals("Torrent", EnglishStrings.addonsTorrentSourceLabel)
+    }
 }

@@ -13,4 +13,8 @@ interface FavoriteDao {
     @Query("DELETE FROM favorites WHERE id = :favoriteId AND itemType = :itemType") suspend fun deleteFavoriteById(favoriteId: String, itemType: String)
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE id = :itemId AND itemType = :itemType)") fun isFavorite(itemId: String, itemType: String): Flow<Boolean>
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC") fun getFavorites(): Flow<List<Favorite>>
+    @Query("DELETE FROM favorites WHERE sourceAddonUrl IN (:addonKeys)")
+    suspend fun deleteByAddonKeys(addonKeys: List<String>)
+    @Query("DELETE FROM favorites WHERE itemType IN ('tv', 'channel', 'channels', 'live', 'iptv') AND id IN (:channelIds)")
+    suspend fun deleteChannelsByIds(channelIds: List<String>)
 }

@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -77,6 +78,24 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import java.util.Locale
 
+private val HERO_YEAR_REGEX = Regex("\\d{4}")
+private val HeroTopScrimBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xB307080D),
+        Color(0x4007080D),
+        Color.Transparent
+    )
+)
+private val HeroBottomScrimBrush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0.0f to Color.Transparent,
+        0.38f to Color(0x1807080D),
+        0.64f to Color(0x9907080D),
+        0.84f to Color(0xE607080D),
+        1.0f to BackgroundPrimary
+    )
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CinematicHeroCarousel(
@@ -86,7 +105,7 @@ fun CinematicHeroCarousel(
     onToggleFavorite: (Movie) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val heroItems = movies.take(6)
+    val heroItems = remember(movies) { movies.take(6) }
     if (heroItems.isEmpty()) return
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { heroItems.size })
@@ -181,16 +200,27 @@ private fun HeroSlide(
 ) {
     val strings = LocalAppStrings.current
     val rawImageUrl = movie.backdropUrl.ifBlank { movie.posterUrl }
-    val imageUrl = ImageUrlUtils.upgradeHeroImageUrl(rawImageUrl)
+    val imageUrl = remember(rawImageUrl) { ImageUrlUtils.upgradeHeroImageUrl(rawImageUrl) }
     val context = LocalContext.current
-    val typeLabel = when (movie.type.lowercase(Locale.ROOT)) {
-        "series" -> strings.categoryLabel("series")
-        "anime" -> strings.categoryLabel("anime")
-        else -> strings.categoryLabel("movies")
+    val heroImageRequest = remember(context, imageUrl) {
+        ImageRequest.Builder(context)
+            .data(imageUrl)
+            .size(1080, 1280)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
     }
-    val year = Regex("\\d{4}").find(movie.releaseDate)?.value.orEmpty()
-    val primaryGenre = movie.genre.firstOrNull()?.let(strings::translateGenre).orEmpty()
-    val metaParts = listOf(typeLabel, primaryGenre, year).filter { it.isNotBlank() }.joinToString(" • ")
+    val metaParts = remember(movie.type, movie.releaseDate, movie.genre, strings) {
+        val typeLabel = when (movie.type.lowercase(Locale.ROOT)) {
+            "series" -> strings.categoryLabel("series")
+            "anime" -> strings.categoryLabel("anime")
+            else -> strings.categoryLabel("movies")
+        }
+        val year = HERO_YEAR_REGEX.find(movie.releaseDate)?.value.orEmpty()
+        val primaryGenre = movie.genre.firstOrNull()?.let(strings::translateGenre).orEmpty()
+        listOf(typeLabel, primaryGenre, year).filter { it.isNotBlank() }.joinToString(" • ")
+    }
+    val imdbText = remember(movie.rating) { String.format(Locale.US, "%.1f IMDb", movie.rating) }
 
     val favBgColor by animateColorAsState(
         targetValue = if (isSaved) SuccessColor.copy(alpha = 0.24f) else Color(0x88141826),
@@ -207,12 +237,7 @@ private fun HeroSlide(
             .clickable(onClick = onWatchNowClick)
     ) {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(imageUrl)
-                    .size(1080, 1280)
-                    .precision(Precision.INEXACT)
-                    .crossfade(true)
-                    .build(),
+                model = heroImageRequest,
                 contentDescription = movie.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -225,32 +250,14 @@ private fun HeroSlide(
                     .fillMaxWidth()
                     .height(140.dp)
                     .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xB307080D),
-                                Color(0x4007080D),
-                                Color.Transparent
-                            )
-                        )
-                    )
+                    .background(HeroTopScrimBrush)
             )
 
             // Smooth bottom cinema gradient blending seamlessly into BackgroundPrimary
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.38f to Color(0x1807080D),
-                                0.64f to Color(0x9907080D),
-                                0.84f to Color(0xE607080D),
-                                1.0f to BackgroundPrimary
-                            )
-                        )
-                    )
+                    .background(HeroBottomScrimBrush)
             )
 
             Column(
@@ -320,7 +327,7 @@ private fun HeroSlide(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = String.format(Locale.US, "%.1f IMDb", movie.rating),
+                                    text = imdbText,
                                     color = AccentGold,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,

@@ -109,6 +109,22 @@ class LiveTvViewModel @Inject constructor(
                 .drop(1)
                 .collect { refresh(forceRefresh = false) }
         }
+        viewModelScope.launch {
+            addonRepository.addonRemovedEvents.collect { event ->
+                val remaining = _allChannels.value.filterNot { it.addonBaseUrl in event.addonKeys }
+                _allChannels.value = remaining
+                if (_selectedAddon.value != null &&
+                    event.addonName.isNotBlank() &&
+                    _selectedAddon.value.equals(event.addonName, ignoreCase = true)
+                ) {
+                    _selectedAddon.value = null
+                }
+                if (_resolvingChannelId.value?.startsWith("${event.baseUrl}:") == true) {
+                    _resolvingChannelId.value = null
+                }
+                refresh(forceRefresh = true)
+            }
+        }
     }
 
     fun channelKey(channel: LiveChannel): String =

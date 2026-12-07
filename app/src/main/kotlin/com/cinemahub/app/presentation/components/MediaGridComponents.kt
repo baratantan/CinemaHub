@@ -136,27 +136,6 @@ fun MediaGridScreenContent(
             .fillMaxSize()
             .background(BackgroundPrimary)
     ) {
-        if (isLoading && items.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(color = PrimaryRed)
-                    Text(
-                        text = strings.formatLoadingTitle(title),
-                        color = TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
 
         Column(
             modifier = Modifier.fillMaxSize()
@@ -289,7 +268,14 @@ fun MediaGridScreenContent(
         }
 
             when {
-                isLoading && items.isEmpty() -> Unit
+                isLoading && items.isEmpty() -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = PrimaryRed, strokeWidth = 3.dp)
+                    }
+                }
 
                 errorMessage != null && items.isEmpty() -> {
                     Box(
@@ -400,6 +386,16 @@ fun MediaGridScreenContent(
     }
 }
 
+private val GridPosterShape = RoundedCornerShape(14.dp)
+private val GridRatingBadgeShape = RoundedCornerShape(50)
+private val GridPosterScrimBrush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0f to Color(0x33000000),
+        0.5f to Color.Transparent,
+        1f to Color(0xBF07080D)
+    )
+)
+
 @Composable
 private fun GridPosterCard(
     movie: Movie,
@@ -414,7 +410,19 @@ private fun GridPosterCard(
         animationSpec = spring(stiffness = 500f),
         label = "gridPosterScale"
     )
-    val posterShape = RoundedCornerShape(14.dp)
+    val context = LocalContext.current
+    val resolvedPosterUrl = remember(movie.posterUrl, movie.backdropUrl) {
+        ImageUrlUtils.upgradePosterCardUrl(movie.posterUrl.ifBlank { movie.backdropUrl })
+    }
+    val imageRequest = remember(context, resolvedPosterUrl) {
+        ImageRequest.Builder(context)
+            .data(resolvedPosterUrl)
+            .size(320, 480)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
+    }
+    val ratingText = remember(movie.rating) { String.format(Locale.US, "%.1f", movie.rating) }
 
     Column(
         modifier = Modifier
@@ -431,41 +439,24 @@ private fun GridPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.67f),
-            shape = posterShape,
+            shape = GridPosterShape,
             color = BackgroundSecondary,
             border = BorderStroke(0.75.dp, GlassBorder)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                val context = LocalContext.current
-                val resolvedPosterUrl = ImageUrlUtils.upgradePosterCardUrl(
-                    movie.posterUrl.ifBlank { movie.backdropUrl }
-                )
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(resolvedPosterUrl)
-                        .size(320, 480)
-                        .precision(Precision.INEXACT)
-                        .crossfade(true)
-                        .build(),
+                    model = imageRequest,
                     contentDescription = movie.title,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(posterShape),
+                        .clip(GridPosterShape),
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter
                 )
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color(0x33000000),
-                                    0.5f to Color.Transparent,
-                                    1f to Color(0xBF07080D)
-                                )
-                            )
-                        )
+                        .background(GridPosterScrimBrush)
                 )
 
                 if (movie.rating >= 1.0 && movie.rating < 9.95) {
@@ -474,7 +465,7 @@ private fun GridPosterCard(
                             .align(Alignment.TopStart)
                             .padding(6.dp),
                         color = Color(0xB807080D),
-                        shape = RoundedCornerShape(50),
+                        shape = GridRatingBadgeShape,
                         border = BorderStroke(0.6.dp, AccentGold.copy(alpha = 0.45f))
                     ) {
                         Row(
@@ -489,7 +480,7 @@ private fun GridPosterCard(
                                 modifier = Modifier.size(10.dp)
                             )
                             Text(
-                                text = String.format(Locale.US, "%.1f", movie.rating),
+                                text = ratingText,
                                 color = AccentGold,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
