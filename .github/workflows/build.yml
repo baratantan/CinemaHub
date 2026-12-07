@@ -20,12 +20,12 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Generate Debug Keystore
+      - name: Generate debug keystore
         run: |
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
@@ -33,8 +33,8 @@ jobs:
         run: |
           echo "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=512m" >> gradle.properties
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --max-workers=2 --no-daemon
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --max-workers=2 --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
