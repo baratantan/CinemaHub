@@ -1,5 +1,6 @@
 package com.cinemahub.app.presentation.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -105,6 +106,7 @@ fun AddonsManagerScreen(
     val isTorrentMode = selectedSourceType == AddonSourceType.TORRENT
     val isDirectMagnetInput = urlInput.trim().startsWith("magnet:", ignoreCase = true)
     val enabledCount = addons.count { it.isEnabled }
+    BackHandler { onBackClick() }
 
     Scaffold(
         containerColor = BackgroundPrimary,

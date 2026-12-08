@@ -1,5 +1,6 @@
 package com.cinemahub.app.presentation.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -85,6 +86,48 @@ import com.cinemahub.app.ui.theme.TextSecondary
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.Locale
 
+val DEFAULT_GRID_CATEGORIES = listOf(
+    "all",
+    "action",
+    "drama",
+    "comedy",
+    "thriller",
+    "horror",
+    "scifi",
+    "adventure",
+    "crime",
+    "romance",
+    "documentary",
+    "family",
+    "anime"
+)
+
+val ARABIC_GRID_CATEGORIES = listOf(
+    "all",
+    "drama",
+    "comedy",
+    "action",
+    "thriller",
+    "romance",
+    "crime",
+    "horror",
+    "adventure",
+    "family",
+    "documentary"
+)
+
+val ANIME_GRID_CATEGORIES = listOf(
+    "all",
+    "action",
+    "adventure",
+    "comedy",
+    "drama",
+    "scifi",
+    "thriller",
+    "horror",
+    "romance"
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaGridScreenContent(
@@ -95,6 +138,9 @@ fun MediaGridScreenContent(
     selectedSort: HomeSortOption,
     selectedTypeFilter: HomeTypeFilter = HomeTypeFilter.ALL,
     showTypeFilter: Boolean = false,
+    categories: List<String> = DEFAULT_GRID_CATEGORIES,
+    selectedCategory: String = "all",
+    showCategoryFilter: Boolean = true,
     isLoading: Boolean,
     isLoadingMore: Boolean,
     hasMore: Boolean,
@@ -102,6 +148,7 @@ fun MediaGridScreenContent(
     onBackClick: () -> Unit,
     onSelectSort: (HomeSortOption) -> Unit,
     onSelectTypeFilter: (HomeTypeFilter) -> Unit = {},
+    onSelectCategory: (String) -> Unit = {},
     onMovieClick: (Movie) -> Unit,
     onFavoriteClick: (Movie) -> Unit,
     onLoadMore: () -> Unit,
@@ -110,6 +157,11 @@ fun MediaGridScreenContent(
 ) {
     val gridState = rememberLazyGridState()
     val strings = LocalAppStrings.current
+    val handleBack: () -> Unit = {
+        onDisposeCancel()
+        onBackClick()
+    }
+    BackHandler { handleBack() }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -117,7 +169,13 @@ fun MediaGridScreenContent(
         }
     }
 
-    LaunchedEffect(gridState, items.size, hasMore, isLoadingMore) {
+    LaunchedEffect(selectedCategory, selectedSort, selectedTypeFilter) {
+        if (gridState.firstVisibleItemIndex > 0) {
+            gridState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(gridState, items.size, hasMore, isLoading, isLoadingMore) {
         snapshotFlow {
             val info = gridState.layoutInfo
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -125,7 +183,7 @@ fun MediaGridScreenContent(
         }
             .distinctUntilChanged()
             .collect { (lastVisible, totalCount) ->
-                if (hasMore && !isLoadingMore && totalCount > 0 && lastVisible >= totalCount - 6) {
+                if (hasMore && !isLoading && !isLoadingMore && totalCount > 0 && lastVisible >= totalCount - 6) {
                     onLoadMore()
                 }
             }
@@ -155,7 +213,7 @@ fun MediaGridScreenContent(
                 border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
             ) {
                 IconButton(
-                    onClick = onBackClick,
+                    onClick = handleBack,
                     modifier = Modifier
                         .size(44.dp)
                         .testTag("grid_screen_back_button")
@@ -193,11 +251,11 @@ fun MediaGridScreenContent(
             }
         }
 
-        // Quick Sort Bar (+ optional Type Filter in CategoryScreen)
+        // Quick Sort Bar (+ optional Type Filter)
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp),
+                .padding(bottom = if (showCategoryFilter && categories.isNotEmpty()) 4.dp else 8.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -262,6 +320,45 @@ fun MediaGridScreenContent(
                             selectedBorderColor = AccentGold.copy(alpha = 0.7f)
                         ),
                         modifier = Modifier.testTag("grid_type_${typeOption.name}")
+                    )
+                }
+            }
+        }
+
+        // Categories / Genres Filter Bar
+        if (showCategoryFilter && categories.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(categories, key = { "grid_cat_$it" }) { categoryKey ->
+                    val selected = selectedCategory.equals(categoryKey, ignoreCase = true)
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectCategory(categoryKey) },
+                        label = {
+                            Text(
+                                text = strings.categoryLabel(categoryKey),
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryRed.copy(alpha = 0.24f),
+                            selectedLabelColor = Color.White,
+                            containerColor = BackgroundSecondary,
+                            labelColor = TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            borderColor = GlassBorder,
+                            selectedBorderColor = PrimaryRed
+                        ),
+                        modifier = Modifier.testTag("grid_category_$categoryKey")
                     )
                 }
             }

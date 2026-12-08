@@ -15,7 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -25,6 +28,8 @@ import androidx.navigation.navArgument
 import com.cinemahub.app.presentation.components.CinemaHubBottomNavigation
 import com.cinemahub.app.presentation.screens.AddonsManagerScreen
 import com.cinemahub.app.presentation.screens.AnimeScreen
+import com.cinemahub.app.presentation.screens.ArabicMoviesScreen
+import com.cinemahub.app.presentation.screens.ArabicSeriesScreen
 import com.cinemahub.app.presentation.screens.CategoryScreen
 import com.cinemahub.app.presentation.screens.FavoritesScreen
 import com.cinemahub.app.presentation.screens.HomeScreen
@@ -36,6 +41,7 @@ import com.cinemahub.app.presentation.screens.SearchScreen
 import com.cinemahub.app.presentation.screens.SeriesScreen
 import com.cinemahub.app.presentation.screens.SettingsScreen
 import com.cinemahub.app.presentation.screens.StreamsScreen
+import com.cinemahub.app.presentation.screens.TrendingScreen
 import com.cinemahub.app.presentation.screens.WatchHistoryScreen
 import com.cinemahub.app.presentation.screens.player.PlaybackPayload
 import com.cinemahub.app.presentation.screens.player.PlaybackSessionCache
@@ -52,8 +58,11 @@ private object Routes {
     const val FAVORITES = "favorites"
     const val WATCH_HISTORY = "watch_history"
     const val SETTINGS = "settings"
+    const val TRENDING = "trending"
     const val MOVIES = "movies"
+    const val ARABIC_MOVIES = "arabic_movies"
     const val SERIES = "series"
+    const val ARABIC_SERIES = "arabic_series"
     const val ANIME = "anime"
     const val LIVE_TV = "live_tv"
     const val CATEGORY = "category/{categoryName}"
@@ -73,6 +82,27 @@ private fun streamsRoute(key: String) =
 
 private fun playerRoute(url: String, title: String, id: String, type: String, poster: String = "") =
     "video_player?url=${Uri.encode(url)}&title=${Uri.encode(title)}&movieId=${Uri.encode(id)}&type=${Uri.encode(type)}&poster=${Uri.encode(poster)}"
+
+private fun navigateBackSafely(
+    navController: NavHostController,
+    ownerEntry: NavBackStackEntry
+) {
+    if (navController.currentBackStackEntry?.id != ownerEntry.id) return
+    if (!ownerEntry.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+    if (!navController.popBackStack()) {
+        navController.navigate(Routes.HOME) {
+            popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+}
+
+private fun NavHostController.navigateSingleTop(route: String) {
+    if (currentBackStackEntry?.destination?.route == route) return
+    navigate(route) {
+        launchSingleTop = true
+    }
+}
 
 @Composable
 fun CinemaHubApp() {
@@ -149,22 +179,33 @@ fun CinemaHubApp() {
                         )
                     },
                     onOpenAddonsManager = {
-                        navController.navigate(Routes.ADDONS_MANAGER)
+                        navController.navigateSingleTop(Routes.ADDONS_MANAGER)
+                    },
+                    onOpenTrending = {
+                        navController.navigateSingleTop(Routes.TRENDING)
                     },
                     onOpenMovies = {
-                        navController.navigate(Routes.MOVIES)
+                        navController.navigateSingleTop(Routes.MOVIES)
+                    },
+                    onOpenArabicMovies = {
+                        navController.navigateSingleTop(Routes.ARABIC_MOVIES)
                     },
                     onOpenSeries = {
-                        navController.navigate(Routes.SERIES)
+                        navController.navigateSingleTop(Routes.SERIES)
+                    },
+                    onOpenArabicSeries = {
+                        navController.navigateSingleTop(Routes.ARABIC_SERIES)
                     },
                     onOpenAnime = {
-                        navController.navigate(Routes.ANIME)
+                        navController.navigateSingleTop(Routes.ANIME)
                     },
                     onOpenLiveTv = {
-                        navController.navigate(Routes.LIVE_TV)
+                        navController.navigateSingleTop(Routes.LIVE_TV)
                     },
                     onOpenCategory = { categoryName ->
-                        navController.navigate(categoryRoute(categoryName))
+                        navController.navigate(categoryRoute(categoryName)) {
+                            launchSingleTop = true
+                        }
                     },
                     onOpenLiveChannelStreams = { channel ->
                         val key = StreamsSessionCache.put(
@@ -178,39 +219,65 @@ fun CinemaHubApp() {
                                 addonBaseUrl = channel.addonBaseUrl
                             )
                         )
-                        navController.navigate(streamsRoute(key))
+                        navController.navigate(streamsRoute(key)) {
+                            launchSingleTop = true
+                        }
                     }
                 )
             }
-            composable(Routes.MOVIES) {
+            composable(Routes.TRENDING) { entry ->
+                TrendingScreen(
+                    onBackClick = { navigateBackSafely(navController, entry) },
+                    onMovieClick = { movie ->
+                        navController.navigate(detailRoute(movie.id, movie.type))
+                    }
+                )
+            }
+            composable(Routes.MOVIES) { entry ->
                 MoviesScreen(
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = { navigateBackSafely(navController, entry) },
                     onMovieClick = { movie ->
                         navController.navigate(detailRoute(movie.id, movie.type))
                     }
                 )
             }
-            composable(Routes.SERIES) {
+            composable(Routes.ARABIC_MOVIES) { entry ->
+                ArabicMoviesScreen(
+                    onBackClick = { navigateBackSafely(navController, entry) },
+                    onMovieClick = { movie ->
+                        navController.navigate(detailRoute(movie.id, movie.type))
+                    }
+                )
+            }
+            composable(Routes.SERIES) { entry ->
                 SeriesScreen(
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = { navigateBackSafely(navController, entry) },
                     onMovieClick = { movie ->
                         navController.navigate(detailRoute(movie.id, movie.type))
                     }
                 )
             }
-            composable(Routes.ANIME) {
+            composable(Routes.ARABIC_SERIES) { entry ->
+                ArabicSeriesScreen(
+                    onBackClick = { navigateBackSafely(navController, entry) },
+                    onMovieClick = { movie ->
+                        navController.navigate(detailRoute(movie.id, movie.type))
+                    }
+                )
+            }
+            composable(Routes.ANIME) { entry ->
                 AnimeScreen(
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = { navigateBackSafely(navController, entry) },
                     onMovieClick = { movie ->
                         navController.navigate(detailRoute(movie.id, movie.type))
                     }
                 )
             }
-            composable(Routes.LIVE_TV) {
+            composable(Routes.LIVE_TV) { entry ->
                 LiveTvScreen(
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = { navigateBackSafely(navController, entry) },
                     onOpenAddonsManager = {
-                        navController.navigate(Routes.ADDONS_MANAGER)
+                        navController.navigateSingleTop(Routes.ADDONS_MANAGER)
                     },
                     onOpenChannelStreams = { channel ->
                         val key = StreamsSessionCache.put(
@@ -224,7 +291,9 @@ fun CinemaHubApp() {
                                 addonBaseUrl = channel.addonBaseUrl
                             )
                         )
-                        navController.navigate(streamsRoute(key))
+                        navController.navigate(streamsRoute(key)) {
+                            launchSingleTop = true
+                        }
                     },
                     onPlayLiveChannel = { channel, stream, allStreams ->
                         val url = stream.url.orEmpty()
@@ -256,22 +325,21 @@ fun CinemaHubApp() {
                 val categoryName = Uri.decode(entry.arguments?.getString("categoryName").orEmpty())
                 CategoryScreen(
                     categoryName = categoryName,
-                    onBackClick = { navController.popBackStack() },
+                    onBackClick = { navigateBackSafely(navController, entry) },
                     onMovieClick = { movie ->
                         navController.navigate(detailRoute(movie.id, movie.type))
                     }
                 )
             }
-            composable(Routes.SEARCH) {
-                SearchScreen(onMovieClick = { navController.navigate(detailRoute(it.id, it.type)) })
+            composable(Routes.SEARCH) { entry ->
+                SearchScreen(
+                    onMovieClick = { navController.navigate(detailRoute(it.id, it.type)) },
+                    onBackClick = { navigateBackSafely(navController, entry) }
+                )
             }
-            composable(Routes.ADDONS_MANAGER) {
+            composable(Routes.ADDONS_MANAGER) { entry ->
                 AddonsManagerScreen(
-                    onBackClick = {
-                        if (!navController.popBackStack()) {
-                            navController.navigate(Routes.HOME) { launchSingleTop = true }
-                        }
-                    },
+                    onBackClick = { navigateBackSafely(navController, entry) },
                     onPlayMagnet = { magnet ->
                         val displayName = Uri.parse(magnet).getQueryParameter("dn")
                             ?.takeIf(String::isNotBlank)
@@ -313,7 +381,7 @@ fun CinemaHubApp() {
                             navController.navigate(detailRoute(item.itemId, item.itemType))
                         }
                     },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                    onOpenSettings = { navController.navigateSingleTop(Routes.SETTINGS) }
                 )
             }
             composable(Routes.FAVORITES) {
@@ -330,10 +398,10 @@ fun CinemaHubApp() {
                     }
                 }
             }
-            composable(Routes.SETTINGS) {
+            composable(Routes.SETTINGS) { entry ->
                 SettingsScreen(
-                    onOpenAddonsManager = { navController.navigate(Routes.ADDONS_MANAGER) },
-                    onBackClick = { navController.popBackStack() }
+                    onOpenAddonsManager = { navController.navigateSingleTop(Routes.ADDONS_MANAGER) },
+                    onBackClick = { navigateBackSafely(navController, entry) }
                 )
             }
             composable(
@@ -351,14 +419,16 @@ fun CinemaHubApp() {
                     movieId = id,
                     itemType = type,
                     focusStreams = focusStreams,
-                    onBackClick = { navController.popBackStack() },
-                    onOpenAddonsManager = { navController.navigate(Routes.ADDONS_MANAGER) },
+                    onBackClick = { navigateBackSafely(navController, entry) },
+                    onOpenAddonsManager = { navController.navigateSingleTop(Routes.ADDONS_MANAGER) },
                     onOpenMovie = { rec ->
                         navController.navigate(detailRoute(rec.id, rec.type, focusStreams = false))
                     },
                     onOpenStreams = { payload ->
                         val key = StreamsSessionCache.put(payload)
-                        navController.navigate(streamsRoute(key))
+                        navController.navigate(streamsRoute(key)) {
+                            launchSingleTop = true
+                        }
                     },
                     onPlayStream = { streamUrl, title, poster, backdrop, episodeLabel, subtitles, headers, magnetUri ->
                         PlaybackSessionCache.put(
@@ -385,14 +455,14 @@ fun CinemaHubApp() {
                 val payload = remember(sessionKey) { StreamsSessionCache.get(sessionKey) }
                 if (payload == null) {
                     LaunchedEffect(sessionKey) {
-                        navController.popBackStack()
+                        navigateBackSafely(navController, entry)
                     }
                     return@composable
                 }
                 StreamsScreen(
                     payload = payload,
-                    onBackClick = { navController.popBackStack() },
-                    onOpenAddonsManager = { navController.navigate(Routes.ADDONS_MANAGER) },
+                    onBackClick = { navigateBackSafely(navController, entry) },
+                    onOpenAddonsManager = { navController.navigateSingleTop(Routes.ADDONS_MANAGER) },
                     onPlayStream = { stream, allPlayable, subs, resolvedImdb ->
                         val targetUrl = stream.url ?: stream.magnetUri ?: return@StreamsScreen
                         val playTitle = if (!payload.isLiveChannel &&
@@ -468,7 +538,7 @@ fun CinemaHubApp() {
                     initialSeasonNumber = payload?.seasonNumber,
                     initialEpisodeNumber = payload?.episodeNumber,
                     initialChannelId = payload?.channelId,
-                    onBackClick = { navController.popBackStack() }
+                    onBackClick = { navigateBackSafely(navController, entry) }
                 )
             }
         }

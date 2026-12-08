@@ -24,6 +24,29 @@ class WatchHistoryViewModel @Inject constructor(private val watchHistoryDao: Wat
         watchHistoryDao.getHistoryByItemOnce(itemId, itemType)?.progressInSeconds?.coerceAtLeast(0)?.times(1_000L) ?: 0L
     }
 
+    suspend fun resumePositionMillisForEpisode(
+        itemId: String,
+        itemType: String = MOVIE_TYPE,
+        seasonNumber: Int? = null,
+        episodeNumber: Int? = null,
+        episodeLabel: String = ""
+    ): Long = withContext(Dispatchers.IO) {
+        val history = watchHistoryDao.getHistoryByItemOnce(itemId, itemType) ?: return@withContext 0L
+        val savedMs = history.progressInSeconds.coerceAtLeast(0) * 1_000L
+        if (savedMs <= 0L) return@withContext 0L
+
+        val targetEp = when {
+            seasonNumber != null && episodeNumber != null -> "S$seasonNumber E$episodeNumber"
+            episodeLabel.isNotBlank() -> episodeLabel.trim()
+            else -> ""
+        }
+        val storedEp = history.episodeLabel.trim()
+        if (targetEp.isNotBlank() && storedEp.isNotBlank() && !storedEp.equals(targetEp, ignoreCase = true)) {
+            return@withContext 0L
+        }
+        savedMs
+    }
+
     fun saveProgress(
         itemId: String,
         title: String,

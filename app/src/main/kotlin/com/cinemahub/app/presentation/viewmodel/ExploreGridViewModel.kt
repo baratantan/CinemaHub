@@ -34,6 +34,9 @@ class ExploreGridViewModel @Inject constructor(
     private val _typeFilter = MutableStateFlow(HomeTypeFilter.ALL)
     val typeFilter: StateFlow<HomeTypeFilter> = _typeFilter.asStateFlow()
 
+    private val _selectedGenre = MutableStateFlow("all")
+    val selectedGenre: StateFlow<String> = _selectedGenre.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -53,6 +56,7 @@ class ExploreGridViewModel @Inject constructor(
     private var currentMode: String = ""
     private var currentCategory: String = ""
     private var currentPage: Int = 1
+    private var currentTotalPages: Int = 1
     private var loadJob: Job? = null
 
     init {
@@ -71,6 +75,11 @@ class ExploreGridViewModel @Inject constructor(
         currentCategory = categoryName
         _sortOption.value = HomeSortOption.MOST_POPULAR
         _typeFilter.value = HomeTypeFilter.ALL
+        _selectedGenre.value = if (mode == "category" && categoryName.isNotBlank()) {
+            normalizeGenreKey(categoryName)
+        } else {
+            "all"
+        }
         loadFirstPage()
     }
 
@@ -86,6 +95,34 @@ class ExploreGridViewModel @Inject constructor(
         loadFirstPage()
     }
 
+    fun setGenreFilter(genreKey: String) {
+        val normalized = normalizeGenreKey(genreKey)
+        if (_selectedGenre.value == normalized) return
+        _selectedGenre.value = normalized
+        if (currentMode == "category") {
+            currentCategory = normalized
+        }
+        loadFirstPage()
+    }
+
+    private fun normalizeGenreKey(raw: String): String = when (raw.trim().lowercase()) {
+        "", "الكل", "all" -> "all"
+        "أكشن", "action" -> "action"
+        "دراما", "drama" -> "drama"
+        "كوميديا", "comedy" -> "comedy"
+        "إثارة", "thriller" -> "thriller"
+        "رعب", "horror" -> "horror"
+        "خيال علمي", "sci-fi", "scifi", "science fiction" -> "scifi"
+        "مغامرة", "adventure" -> "adventure"
+        "جريمة", "crime" -> "crime"
+        "رومانسية", "romance" -> "romance"
+        "وثائقي", "documentary" -> "documentary"
+        "عائلي", "family" -> "family"
+        "أنمي", "انيمي", "anime", "animation" -> "anime"
+        "أخرى", "اخرى", "other" -> "other"
+        else -> raw.trim().lowercase()
+    }
+
     fun retry() {
         loadFirstPage()
     }
@@ -93,26 +130,36 @@ class ExploreGridViewModel @Inject constructor(
     private fun loadFirstPage() {
         loadJob?.cancel()
         currentPage = 1
+        currentTotalPages = 1
         _items.value = emptyList()
         _hasMore.value = true
         _errorMessage.value = null
+        _isLoading.value = true
+        _isLoadingMore.value = false
 
         loadJob = viewModelScope.launch {
-            _isLoading.value = true
-            _isLoadingMore.value = false
             try {
+                val activeCategory = if (currentMode == "category") {
+                    _selectedGenre.value.ifBlank { currentCategory }
+                } else {
+                    _selectedGenre.value
+                }
                 val res = movieRepository.fetchPaginatedCatalog(
                     mode = currentMode,
-                    categoryName = currentCategory,
+                    categoryName = activeCategory,
                     page = 1,
                     movieSortBy = _sortOption.value.movieSortBy,
                     tvSortBy = _sortOption.value.tvSortBy,
                     includeMovies = _typeFilter.value != HomeTypeFilter.SERIES,
                     includeSeries = _typeFilter.value != HomeTypeFilter.MOVIES
                 )
-                _items.value = res.items
-                _hasMore.value = res.hasMore
-                if (res.items.isEmpty()) {
+                currentPage = res.page
+                currentTotalPages = res.totalPages.coerceAtMost(MovieRepositoryImpl.MAX_TMDB_PAGE)
+                _items.value = res.items.distinctBy { "${it.type}:${it.id}" }
+                _hasMore.value = res.hasMore &&
+                    currentPage < currentTotalPages &&
+                    currentPage < MovieRepositoryImpl.MAX_TMDB_PAGE
+                if (_items.value.isEmpty()) {
                     _errorMessage.value = AppStrings.current().gridEmptyDefault
                 }
             } catch (cancelled: CancellationException) {
@@ -128,27 +175,41 @@ class ExploreGridViewModel @Inject constructor(
     }
 
     fun loadNextPage() {
-        if (_isLoading.value || _isLoadingMore.value || !_hasMore.value) return
+        if (_isLoading.value ||
+            _isLoadingMore.value ||
+            !_hasMore.value ||
+            currentPage >= currentTotalPages ||
+            currentPage >= MovieRepositoryImpl.MAX_TMDB_PAGE
+        ) return
+
         val nextPage = currentPage + 1
+        _isLoadingMore.value = true
 
         loadJob = viewModelScope.launch {
-            _isLoadingMore.value = true
             try {
+                val activeCategory = if (currentMode == "category") {
+                    _selectedGenre.value.ifBlank { currentCategory }
+                } else {
+                    _selectedGenre.value
+                }
                 val res = movieRepository.fetchPaginatedCatalog(
                     mode = currentMode,
-                    categoryName = currentCategory,
+                    categoryName = activeCategory,
                     page = nextPage,
                     movieSortBy = _sortOption.value.movieSortBy,
                     tvSortBy = _sortOption.value.tvSortBy,
                     includeMovies = _typeFilter.value != HomeTypeFilter.SERIES,
                     includeSeries = _typeFilter.value != HomeTypeFilter.MOVIES
                 )
+                currentPage = nextPage
+                currentTotalPages = res.totalPages.coerceAtMost(MovieRepositoryImpl.MAX_TMDB_PAGE)
                 if (res.items.isNotEmpty()) {
                     val merged = (_items.value + res.items).distinctBy { "${it.type}:${it.id}" }
                     _items.value = merged
-                    currentPage = nextPage
                 }
-                _hasMore.value = res.hasMore && res.items.isNotEmpty()
+                _hasMore.value = res.hasMore &&
+                    currentPage < currentTotalPages &&
+                    currentPage < MovieRepositoryImpl.MAX_TMDB_PAGE
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

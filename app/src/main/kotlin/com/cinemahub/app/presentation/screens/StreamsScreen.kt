@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -156,6 +157,12 @@ fun StreamsScreen(
         )
     }
 
+    val handleBack: () -> Unit = {
+        viewModel.cancelOngoingLoads()
+        onBackClick()
+    }
+    BackHandler { handleBack() }
+
     DisposableEffect(Unit) {
         onDispose {
             viewModel.cancelOngoingLoads()
@@ -232,7 +239,7 @@ fun StreamsScreen(
                         border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
                     ) {
                         IconButton(
-                            onClick = onBackClick,
+                            onClick = handleBack,
                             modifier = Modifier
                                 .size(44.dp)
                                 .testTag("streams_back_button")

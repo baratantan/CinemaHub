@@ -53,6 +53,7 @@ interface TmdbApiService {
     suspend fun discoverMovies(
         @Query("language") language: String = "en-US",
         @Query("with_genres") genreIds: String? = null,
+        @Query("with_original_language") originalLanguage: String? = null,
         @Query("sort_by") sortBy: String = "popularity.desc",
         @Query("vote_count.gte") minVotes: Int? = null,
         @Query("page") page: Int = 1
@@ -115,7 +116,19 @@ interface TmdbApiService {
         @Path("season_number") seasonNumber: Int,
         @Query("language") language: String = "en-US"
     ): TmdbSeasonResponse
+
+    @GET("find/{external_id}")
+    suspend fun findByExternalId(
+        @Path("external_id") externalId: String,
+        @Query("external_source") externalSource: String = "imdb_id",
+        @Query("language") language: String = "en-US"
+    ): TmdbFindResponse
 }
+
+data class TmdbFindResponse(
+    val movie_results: List<TmdbMovieResult> = emptyList(),
+    val tv_results: List<TmdbTvResult> = emptyList()
+)
 
 data class TmdbPageResponse(
     val page: Int = 1,
@@ -277,6 +290,7 @@ data class TmdbMovieResult(
     val backdrop_path: String? = null,
     val release_date: String? = null,
     val vote_average: Double = 0.0,
+    val original_language: String? = null,
     val genre_ids: List<Int> = emptyList()
 ) {
     fun toMovie(): Movie = Movie(
@@ -310,6 +324,7 @@ data class TmdbTvResult(
     val backdrop_path: String? = null,
     val first_air_date: String? = null,
     val vote_average: Double = 0.0,
+    val original_language: String? = null,
     val genre_ids: List<Int> = emptyList()
 ) {
     fun toCatalogMovie(): Movie = Movie(

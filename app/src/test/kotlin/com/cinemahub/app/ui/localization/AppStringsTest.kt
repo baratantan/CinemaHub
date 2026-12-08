@@ -13,13 +13,13 @@ import org.junit.Test
 class AppStringsTest {
 
     @Test
-    fun `brand name remains CinemaHub across both languages`() {
-        assertEquals("CinemaHub", ArabicStrings.appName)
-        assertEquals("CinemaHub", EnglishStrings.appName)
-        assertEquals("CinemaHub", ArabicStrings.cinemaHubTag)
-        assertEquals("CinemaHub", EnglishStrings.cinemaHubTag)
-        assertTrue(ArabicStrings.playerFallbackTitle.contains("CinemaHub"))
-        assertTrue(EnglishStrings.playerFallbackTitle.contains("CinemaHub"))
+    fun `brand name remains CineStream across both languages`() {
+        assertEquals("CineStream", ArabicStrings.appName)
+        assertEquals("CineStream", EnglishStrings.appName)
+        assertEquals("CineStream", ArabicStrings.cinemaHubTag)
+        assertEquals("CineStream", EnglishStrings.cinemaHubTag)
+        assertTrue(ArabicStrings.playerFallbackTitle.contains("CineStream"))
+        assertTrue(EnglishStrings.playerFallbackTitle.contains("CineStream"))
     }
 
     @Test
@@ -54,6 +54,21 @@ class AppStringsTest {
         assertEquals("Movies", EnglishStrings.categoryLabel("movies"))
         assertEquals("أفلام", ArabicStrings.categoryLabel("أفلام"))
         assertEquals("Movies", EnglishStrings.categoryLabel("أفلام"))
+
+        assertEquals("الأكثر رواجاً", ArabicStrings.categoryLabel("trending"))
+        assertEquals("Trending", EnglishStrings.categoryLabel("trending"))
+        assertEquals("أفلام أجنبية", ArabicStrings.categoryLabel("foreign_movies"))
+        assertEquals("Foreign Movies", EnglishStrings.categoryLabel("foreign_movies"))
+        assertEquals("أفلام عربية", ArabicStrings.categoryLabel("arabic_movies"))
+        assertEquals("Arabic Movies", EnglishStrings.categoryLabel("arabic_movies"))
+        assertEquals("مسلسلات أجنبية", ArabicStrings.categoryLabel("foreign_series"))
+        assertEquals("Foreign Series", EnglishStrings.categoryLabel("foreign_series"))
+        assertEquals("مسلسلات عربية", ArabicStrings.categoryLabel("arabic_series"))
+        assertEquals("Arabic Series", EnglishStrings.categoryLabel("arabic_series"))
+        assertEquals("أخرى", ArabicStrings.categoryLabel("other"))
+        assertEquals("Other", EnglishStrings.categoryLabel("other"))
+        assertEquals("شاهد المزيد", ArabicStrings.watchMore)
+        assertEquals("See More", EnglishStrings.watchMore)
 
         assertEquals("خيال علمي", ArabicStrings.translateGenre("Science Fiction"))
         assertEquals("Sci-Fi", EnglishStrings.translateGenre("خيال علمي"))

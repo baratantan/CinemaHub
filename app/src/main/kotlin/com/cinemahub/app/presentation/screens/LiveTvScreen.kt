@@ -1,5 +1,6 @@
 package com.cinemahub.app.presentation.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -103,6 +104,12 @@ fun LiveTvScreen(
     val resolvingChannelId by viewModel.resolvingChannelId.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
 
+    val handleBack: () -> Unit = {
+        viewModel.cancelOngoingLoads()
+        onBackClick()
+    }
+    BackHandler { handleBack() }
+
     DisposableEffect(Unit) {
         onDispose {
             viewModel.cancelOngoingLoads()
@@ -154,7 +161,7 @@ fun LiveTvScreen(
                         border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
                     ) {
                         IconButton(
-                            onClick = onBackClick,
+                            onClick = handleBack,
                             modifier = Modifier
                                 .size(44.dp)
                                 .testTag("live_tv_back_button")

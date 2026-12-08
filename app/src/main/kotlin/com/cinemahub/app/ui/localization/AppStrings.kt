@@ -38,8 +38,8 @@ enum class AppLanguage(val code: String, val nativeLabel: String) {
 sealed class AppStrings {
     abstract val language: AppLanguage
 
-    // Brand (always CinemaHub in English)
-    open val appName: String = "CinemaHub"
+    // Brand (always CineStream in English)
+    open val appName: String = "CineStream"
     abstract val splashLogoDescription: String
     abstract val splashTagline: String
 
@@ -59,6 +59,7 @@ sealed class AppStrings {
     abstract val reset: String
     abstract val apply: String
     abstract val viewAll: String
+    abstract val watchMore: String
     abstract val all: String
     abstract val favorites: String
     abstract val loading: String
@@ -95,18 +96,34 @@ sealed class AppStrings {
     abstract val resetFilterButton: String
     abstract val sectionTrendingMovies: String
     abstract val sectionPopularMovies: String
+    abstract val sectionForeignMovies: String
+    abstract val sectionArabicMovies: String
     abstract val sectionLatestSeries: String
     abstract val sectionPopularSeries: String
+    abstract val sectionForeignSeries: String
+    abstract val sectionArabicSeries: String
     abstract val sectionTopRated: String
     abstract val sectionAnime: String
 
     // Explore / Grid / Category Screens
+    abstract val trendingScreenTitle: String
+    abstract val trendingSubtitle: String
     abstract val moviesScreenTitle: String
     abstract val moviesSubtitle: String
+    abstract val foreignMoviesScreenTitle: String
+    abstract val foreignMoviesSubtitle: String
+    abstract val arabicMoviesScreenTitle: String
+    abstract val arabicMoviesSubtitle: String
     abstract val seriesScreenTitle: String
     abstract val seriesSubtitle: String
+    abstract val foreignSeriesScreenTitle: String
+    abstract val foreignSeriesSubtitle: String
+    abstract val arabicSeriesScreenTitle: String
+    abstract val arabicSeriesSubtitle: String
     abstract val animeScreenTitle: String
     abstract val animeSubtitle: String
+    abstract val otherCategoriesSheetTitle: String
+    abstract val otherCategoriesBrowseAll: String
     abstract val categorySubtitle: String
     abstract val sortMostPopular: String
     abstract val sortTopRated: String
@@ -357,9 +374,15 @@ sealed class AppStrings {
     fun categoryLabel(key: String): String = when (key.trim().lowercase()) {
         "all", "الكل" -> all
         "channels", "live", "قنوات" -> if (isRtl) "قنوات" else "Channels"
+        "trending", "الأكثر رواجاً", "الاكثر رواجا", "الاكتر رواجا", "رواجاً", "رواجا" -> if (isRtl) "الأكثر رواجاً" else "Trending"
         "movies", "أفلام" -> if (isRtl) "أفلام" else "Movies"
+        "foreign_movies", "أفلام أجنبية", "افلام اجنبية" -> if (isRtl) "أفلام أجنبية" else "Foreign Movies"
+        "arabic_movies", "أفلام عربية", "افلام عربية" -> if (isRtl) "أفلام عربية" else "Arabic Movies"
         "series", "مسلسلات" -> if (isRtl) "مسلسلات" else "Series"
-        "anime", "أنمي" -> if (isRtl) "أنمي" else "Anime"
+        "foreign_series", "مسلسلات أجنبية", "مسلسلات اجنبية" -> if (isRtl) "مسلسلات أجنبية" else "Foreign Series"
+        "arabic_series", "مسلسلات عربية" -> if (isRtl) "مسلسلات عربية" else "Arabic Series"
+        "anime", "أنمي", "انيمي" -> if (isRtl) "أنمي" else "Anime"
+        "other", "أخرى", "اخرى" -> if (isRtl) "أخرى" else "Other"
         "action", "أكشن" -> if (isRtl) "أكشن" else "Action"
         "drama", "دراما" -> if (isRtl) "دراما" else "Drama"
         "comedy", "كوميديا" -> if (isRtl) "كوميديا" else "Comedy"
@@ -367,6 +390,10 @@ sealed class AppStrings {
         "horror", "رعب" -> if (isRtl) "رعب" else "Horror"
         "scifi", "sci-fi", "science fiction", "خيال علمي" -> if (isRtl) "خيال علمي" else "Sci-Fi"
         "adventure", "مغامرة" -> if (isRtl) "مغامرة" else "Adventure"
+        "crime", "جريمة" -> if (isRtl) "جريمة" else "Crime"
+        "romance", "رومانسية" -> if (isRtl) "رومانسية" else "Romance"
+        "documentary", "وثائقي" -> if (isRtl) "وثائقي" else "Documentary"
+        "family", "عائلي" -> if (isRtl) "عائلي" else "Family"
         else -> translateGenre(key)
     }
 
@@ -763,6 +790,15 @@ sealed class AppStrings {
     val addonsMagnetDirectHint: String
         get() = "https://...manifest.json or magnet:?xt=urn:btih:..."
 
+    val playerResumeConfirmButton: String
+        get() = if (isRtl) "متابعة" else "Resume"
+
+    val playerStartOverButton: String
+        get() = if (isRtl) "من البداية" else "Start Over"
+
+    fun formatPlayerResumeQuestion(formattedTime: String): String =
+        if (isRtl) "متابعة من \u2066$formattedTime\u2069؟" else "Resume from $formattedTime?"
+
     fun formatTorrentProgress(percent: Float): String {
         val clamped = percent.coerceIn(0f, 100f)
         return if (isRtl) {
@@ -787,7 +823,7 @@ sealed class AppStrings {
 @Immutable
 data object ArabicStrings : AppStrings() {
     override val language = AppLanguage.AR
-    override val splashLogoDescription = "شعار CinemaHub"
+    override val splashLogoDescription = "شعار CineStream"
     override val splashTagline = "عالم السينما بين يديك"
     override val navHome = "الرئيسية"
     override val navSearch = "بحث"
@@ -802,6 +838,7 @@ data object ArabicStrings : AppStrings() {
     override val reset = "إعادة ضبط"
     override val apply = "تطبيق"
     override val viewAll = "عرض الكل"
+    override val watchMore = "شاهد المزيد"
     override val all = "الكل"
     override val favorites = "المفضلة"
     override val loading = "جاري التحميل..."
@@ -815,14 +852,14 @@ data object ArabicStrings : AppStrings() {
     override val playEpisode = "تشغيل الحلقة"
     override val watchSeries = "مشاهدة المسلسل"
     override val watchFilm = "مشاهدة الفيلم"
-    override val cinemaHubTag = "CinemaHub"
+    override val cinemaHubTag = "CineStream"
     override val movieTypeLabel = "فيلم"
     override val seriesTypeLabel = "مسلسل"
     override val animeTypeLabel = "أنمي"
     override val liveChannelTypeLabel = "بث مباشر"
-    override val homeLoadErrorTitle = "تعذر تحميل الكتالوج"
+    override val homeLoadErrorTitle = "تعذر تحميل كتالوج TMDB"
     override val homeEmptyTitle = "لا توجد بيانات معروضة حالياً"
-    override val homeEmptySubtitle = "تحقق من اتصال الإنترنت أو فعّل إضافة كتالوج من مدير الإضافات."
+    override val homeEmptySubtitle = "تحقق من اتصال الإنترنت ثم أعد المحاولة لتحميل كتالوج TMDB."
     override val openAddonsManager = "فتح مدير الإضافات"
     override val continueWatching = "متابعة المشاهدة"
     override val liveTvBannerTitle = "البث المباشر والقنوات"
@@ -836,16 +873,32 @@ data object ArabicStrings : AppStrings() {
     override val resetFilterButton = "إعادة ضبط"
     override val sectionTrendingMovies = "الأفلام الرائجة"
     override val sectionPopularMovies = "أفلام شائعة"
+    override val sectionForeignMovies = "أفلام أجنبية"
+    override val sectionArabicMovies = "أفلام عربية"
     override val sectionLatestSeries = "أحدث المسلسلات"
     override val sectionPopularSeries = "مسلسلات شائعة"
+    override val sectionForeignSeries = "مسلسلات أجنبية"
+    override val sectionArabicSeries = "مسلسلات عربية"
     override val sectionTopRated = "الأعلى تقييماً"
     override val sectionAnime = "الأنمي"
+    override val trendingScreenTitle = "الأكثر رواجاً"
+    override val trendingSubtitle = "الأعمال الأكثر رواجاً ومشاهدة هذا الأسبوع"
     override val moviesScreenTitle = "الأفلام"
     override val moviesSubtitle = "تصفح مكتبة الأفلام الكاملة مع التصفية"
+    override val foreignMoviesScreenTitle = "أفلام أجنبية"
+    override val foreignMoviesSubtitle = "تصفح مكتبة الأفلام الأجنبية الكاملة مع التصفية"
+    override val arabicMoviesScreenTitle = "أفلام عربية"
+    override val arabicMoviesSubtitle = "تصفح مكتبة الأفلام العربية الكاملة مع الترتيب والتصفية"
     override val seriesScreenTitle = "المسلسلات"
     override val seriesSubtitle = "استكشف أحدث وأشهر المسلسلات"
+    override val foreignSeriesScreenTitle = "مسلسلات أجنبية"
+    override val foreignSeriesSubtitle = "استكشف أحدث وأشهر المسلسلات الأجنبية"
+    override val arabicSeriesScreenTitle = "مسلسلات عربية"
+    override val arabicSeriesSubtitle = "استكشف أحدث وأشهر المسلسلات العربية الكاملة"
     override val animeScreenTitle = "الأنمي"
     override val animeSubtitle = "مسلسلات الأنمي اليابانية الكاملة"
+    override val otherCategoriesSheetTitle = "التصنيفات الأخرى"
+    override val otherCategoriesBrowseAll = "تصفح جميع التصنيفات الأخرى"
     override val categorySubtitle = "تصفح جميع الأعمال المصنفة مع الترتيب والتصفية"
     override val sortMostPopular = "الأكثر رواجاً"
     override val sortTopRated = "الأعلى تقييماً"
@@ -863,13 +916,13 @@ data object ArabicStrings : AppStrings() {
     override val clearFilters = "مسح عوامل التصفية"
     override val sortTitleLabel = "الاسم"
     override val searchTitle = "بحث"
-    override val searchSubtitle = "ابحث عن أفلام ومسلسلات في TMDB وإضافات Stremio"
+    override val searchSubtitle = "ابحث عن أفلام ومسلسلات في كتالوج TMDB"
     override val searchPlaceholder = "ابحث عن أفلام ومسلسلات..."
     override val searchAction = "بحث"
     override val searchEmptyPromptTitle = "ابدأ بكتابة اسم فيلم أو مسلسل"
-    override val searchEmptyPromptSubtitle = "سيتم البحث مباشرة في كتالوج TMDB مع دعم إضافات Stremio"
+    override val searchEmptyPromptSubtitle = "سيتم البحث مباشرة في كتالوج TMDB"
     override val searchNoResultsSubtitle = "جرّب كلمة بحث أخرى أو تأكد من اتصال الإنترنت"
-    override val searchDefaultError = "تعذر البحث باستخدام إضافات Stremio."
+    override val searchDefaultError = "تعذر البحث في كتالوج TMDB."
     override val clearSearch = "مسح البحث"
     override val libraryTitle = "مكتبتي"
     override val librarySubtitle = "الوصول السريع لمفضلتك وسجل المشاهدة والإعدادات"
@@ -906,7 +959,7 @@ data object ArabicStrings : AppStrings() {
     override val settingsWifiOnlyTitle = "التحميل على الواي فاي فقط"
     override val settingsWifiOnlyDesc = "منع بث وتحميل التورنت عند استخدام بيانات الهاتف"
     override val addonsTitle = "مدير إضافات Stremio"
-    override val addonsSubtitle = "إدارة إضافات الكتالوج والبث المباشر والترجمة"
+    override val addonsSubtitle = "إدارة إضافات البث والترجمة والقنوات المباشرة"
     override val addonsInstallCardTitle = "تثبيت إضافة جديدة (Manifest URL)"
     override val addonsInstallHint = "https://addon.example.com/manifest.json"
     override val addonsInstallExample = "أو الصق رابطاً بصيغة stremio://"
@@ -978,7 +1031,7 @@ data object ArabicStrings : AppStrings() {
     override val streamsSheetTitle = "اختر رابط التشغيل"
     override val streamsSheetSubtitle = "أو اختر رابطاً آخر"
     override val streamsSheetCancel = "إلغاء"
-    override val playerFallbackTitle = "مشغل CinemaHub"
+    override val playerFallbackTitle = "مشغل CineStream"
     override val playerDirectLiveBadge = "بث مباشر"
     override val playerLockedBadge = "الشاشة مقفلة"
     override val playerUnlockLabel = "فتح القفل"
@@ -1046,7 +1099,7 @@ data object ArabicStrings : AppStrings() {
 @Immutable
 data object EnglishStrings : AppStrings() {
     override val language = AppLanguage.EN
-    override val splashLogoDescription = "CinemaHub Logo"
+    override val splashLogoDescription = "CineStream Logo"
     override val splashTagline = "Your World of Cinema"
     override val navHome = "Home"
     override val navSearch = "Search"
@@ -1061,6 +1114,7 @@ data object EnglishStrings : AppStrings() {
     override val reset = "Reset"
     override val apply = "Apply"
     override val viewAll = "View All"
+    override val watchMore = "See More"
     override val all = "All"
     override val favorites = "Favorites"
     override val loading = "Loading..."
@@ -1074,14 +1128,14 @@ data object EnglishStrings : AppStrings() {
     override val playEpisode = "Play Episode"
     override val watchSeries = "Watch Series"
     override val watchFilm = "Watch Movie"
-    override val cinemaHubTag = "CinemaHub"
+    override val cinemaHubTag = "CineStream"
     override val movieTypeLabel = "Movie"
     override val seriesTypeLabel = "Series"
     override val animeTypeLabel = "Anime"
     override val liveChannelTypeLabel = "Live TV"
-    override val homeLoadErrorTitle = "Unable to load catalog"
+    override val homeLoadErrorTitle = "Unable to load TMDB catalog"
     override val homeEmptyTitle = "No titles available right now"
-    override val homeEmptySubtitle = "Check your internet connection or enable a catalog add-on in the Add-ons Manager."
+    override val homeEmptySubtitle = "Check your internet connection and retry loading the TMDB catalog."
     override val openAddonsManager = "Open Add-ons Manager"
     override val continueWatching = "Continue Watching"
     override val liveTvBannerTitle = "Live TV & Channels"
@@ -1095,16 +1149,32 @@ data object EnglishStrings : AppStrings() {
     override val resetFilterButton = "Reset"
     override val sectionTrendingMovies = "Trending Movies"
     override val sectionPopularMovies = "Popular Movies"
+    override val sectionForeignMovies = "Foreign Movies"
+    override val sectionArabicMovies = "Arabic Movies"
     override val sectionLatestSeries = "Latest Series"
     override val sectionPopularSeries = "Popular Series"
+    override val sectionForeignSeries = "Foreign Series"
+    override val sectionArabicSeries = "Arabic Series"
     override val sectionTopRated = "Top Rated"
     override val sectionAnime = "Anime"
+    override val trendingScreenTitle = "Trending Now"
+    override val trendingSubtitle = "Most popular movies & series trending this week"
     override val moviesScreenTitle = "Movies"
     override val moviesSubtitle = "Browse the full movie library with filters"
+    override val foreignMoviesScreenTitle = "Foreign Movies"
+    override val foreignMoviesSubtitle = "Browse the complete foreign movies library"
+    override val arabicMoviesScreenTitle = "Arabic Movies"
+    override val arabicMoviesSubtitle = "Browse the complete Arabic movies library"
     override val seriesScreenTitle = "Series"
     override val seriesSubtitle = "Explore trending and popular series"
+    override val foreignSeriesScreenTitle = "Foreign Series"
+    override val foreignSeriesSubtitle = "Explore trending and popular foreign series"
+    override val arabicSeriesScreenTitle = "Arabic Series"
+    override val arabicSeriesSubtitle = "Explore trending and popular Arabic series"
     override val animeScreenTitle = "Anime"
     override val animeSubtitle = "Complete Japanese anime series"
+    override val otherCategoriesSheetTitle = "Other Categories"
+    override val otherCategoriesBrowseAll = "Browse all other categories"
     override val categorySubtitle = "Browse all titles in this category with sort & filter"
     override val sortMostPopular = "Most Popular"
     override val sortTopRated = "Top Rated"
@@ -1122,13 +1192,13 @@ data object EnglishStrings : AppStrings() {
     override val clearFilters = "Clear Filters"
     override val sortTitleLabel = "Title"
     override val searchTitle = "Search"
-    override val searchSubtitle = "Search movies & series across TMDB and Stremio add-ons"
+    override val searchSubtitle = "Search movies & series on TMDB"
     override val searchPlaceholder = "Search movies and series..."
     override val searchAction = "Search"
     override val searchEmptyPromptTitle = "Start typing a movie or series name"
-    override val searchEmptyPromptSubtitle = "Searches TMDB catalog with Stremio add-on fallback"
+    override val searchEmptyPromptSubtitle = "Searches directly across the TMDB catalog"
     override val searchNoResultsSubtitle = "Try a different search term or check your internet connection"
-    override val searchDefaultError = "Failed to search Stremio add-ons."
+    override val searchDefaultError = "Failed to search the TMDB catalog."
     override val clearSearch = "Clear search"
     override val libraryTitle = "My Library"
     override val librarySubtitle = "Quick access to your favorites, watch history, and settings"
@@ -1165,7 +1235,7 @@ data object EnglishStrings : AppStrings() {
     override val settingsWifiOnlyTitle = "Download on Wi-Fi only"
     override val settingsWifiOnlyDesc = "Block torrent streaming and downloads on mobile data"
     override val addonsTitle = "Stremio Add-ons Manager"
-    override val addonsSubtitle = "Manage catalog, Live TV, and subtitle add-ons"
+    override val addonsSubtitle = "Manage streaming, Live TV, and subtitle add-ons"
     override val addonsInstallCardTitle = "Install New Add-on (Manifest URL)"
     override val addonsInstallHint = "https://addon.example.com/manifest.json"
     override val addonsInstallExample = "Or paste a stremio:// link"
@@ -1237,7 +1307,7 @@ data object EnglishStrings : AppStrings() {
     override val streamsSheetTitle = "Choose Stream Source"
     override val streamsSheetSubtitle = "Or choose another link"
     override val streamsSheetCancel = "Cancel"
-    override val playerFallbackTitle = "CinemaHub Player"
+    override val playerFallbackTitle = "CineStream Player"
     override val playerDirectLiveBadge = "LIVE"
     override val playerLockedBadge = "Screen Locked"
     override val playerUnlockLabel = "Unlock"

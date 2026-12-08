@@ -2,6 +2,7 @@ package com.cinemahub.app.di
 
 import com.cinemahub.app.data.network.stremio.StremioApiService
 import com.cinemahub.app.data.network.tmdb.TmdbApiService
+import com.cinemahub.app.data.network.tmdb.TmdbProxyInterceptor
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import dagger.Module
@@ -19,7 +20,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
-    private const val TMDB_BASE_URL = "https://cinestream-tmdb.tantanporte.workers.dev/"
+    private const val TMDB_BASE_URL = "https://cinestream-tmdb.tantanporte.workers.dev/3/"
 
     @Singleton
     @Provides
@@ -46,14 +47,24 @@ object NetworkModule {
     @Singleton
     @Provides
     fun provideTmdbApiService(
-        okHttpClient: OkHttpClient,
-        gson: Gson
-    ): TmdbApiService = Retrofit.Builder()
-        .baseUrl(TMDB_BASE_URL)
-        .client(okHttpClient)
-        .addConverterFactory(GsonConverterFactory.create(gson))
-        .build()
-        .create(TmdbApiService::class.java)
+        okHttpClient: OkHttpClient
+    ): TmdbApiService {
+        val tmdbDispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 4
+        }
+        val tmdbClient = okHttpClient.newBuilder()
+            .dispatcher(tmdbDispatcher)
+            .addInterceptor(TmdbProxyInterceptor())
+            .build()
+        val strictGson = GsonBuilder().create()
+        return Retrofit.Builder()
+            .baseUrl(TMDB_BASE_URL)
+            .client(tmdbClient)
+            .addConverterFactory(GsonConverterFactory.create(strictGson))
+            .build()
+            .create(TmdbApiService::class.java)
+    }
 
     @Singleton
     @Provides

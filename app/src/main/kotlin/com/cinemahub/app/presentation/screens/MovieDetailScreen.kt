@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -145,6 +146,12 @@ fun MovieDetailScreen(
         }
     }
 
+    val handleBack: () -> Unit = {
+        viewModel.cancelOngoingLoads()
+        onBackClick()
+    }
+    BackHandler { handleBack() }
+
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var autoOpenedStreams by rememberSaveable(movieId, itemType) { mutableStateOf(false) }
@@ -207,10 +214,11 @@ fun MovieDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(BackgroundPrimary)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
             ) {
                 Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -221,6 +229,25 @@ fun MovieDetailScreen(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    GlassCircleIconButton(
+                        onClick = handleBack,
+                        testTag = "detail_back_button"
+                    ) {
+                        Icon(
+                            imageVector = directionalBackIcon(),
+                            contentDescription = strings.back,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -289,7 +316,7 @@ fun MovieDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 GlassCircleIconButton(
-                                    onClick = onBackClick,
+                                    onClick = handleBack,
                                     testTag = "detail_back_button"
                                 ) {
                                     Icon(
@@ -627,21 +654,44 @@ fun MovieDetailScreen(
             }
 
             else -> {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(BackgroundPrimary)
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = errorMessage ?: strings.detailsLoadError,
-                        color = if (errorMessage != null) ErrorColor else TextSecondary
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = viewModel::retryLoad) {
-                        Text(strings.retry, color = PrimaryRed, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = errorMessage ?: strings.detailsLoadError,
+                            color = if (errorMessage != null) ErrorColor else TextSecondary
+                        )
+                        TextButton(onClick = viewModel::retryLoad) {
+                            Text(strings.retry, color = PrimaryRed, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        GlassCircleIconButton(
+                            onClick = handleBack,
+                            testTag = "detail_back_button"
+                        ) {
+                            Icon(
+                                imageVector = directionalBackIcon(),
+                                contentDescription = strings.back,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }

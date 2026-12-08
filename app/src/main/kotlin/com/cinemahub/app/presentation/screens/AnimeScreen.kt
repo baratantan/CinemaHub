@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.cinemahub.app.domain.model.Movie
+import com.cinemahub.app.presentation.components.ANIME_GRID_CATEGORIES
 import com.cinemahub.app.presentation.components.MediaGridScreenContent
 import com.cinemahub.app.presentation.viewmodel.ExploreGridViewModel
 import com.cinemahub.app.ui.localization.LocalAppStrings
@@ -24,6 +25,7 @@ fun AnimeScreen(
     val items by viewModel.items.collectAsState()
     val favoriteKeys by viewModel.favoriteKeys.collectAsState()
     val sortOption by viewModel.sortOption.collectAsState()
+    val selectedGenre by viewModel.selectedGenre.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isLoadingMore by viewModel.isLoadingMore.collectAsState()
     val hasMore by viewModel.hasMore.collectAsState()
@@ -36,12 +38,15 @@ fun AnimeScreen(
         favoriteKeys = favoriteKeys,
         selectedSort = sortOption,
         showTypeFilter = false,
+        categories = ANIME_GRID_CATEGORIES,
+        selectedCategory = selectedGenre,
         isLoading = isLoading,
         isLoadingMore = isLoadingMore,
         hasMore = hasMore,
         errorMessage = errorMessage,
         onBackClick = onBackClick,
         onSelectSort = viewModel::setSortOption,
+        onSelectCategory = viewModel::setGenreFilter,
         onMovieClick = onMovieClick,
         onFavoriteClick = viewModel::toggleFavorite,
         onLoadMore = viewModel::loadNextPage,

@@ -31,9 +31,11 @@ data class CatalogFetchResult(
     val trendingMovies: List<Movie> = emptyList(),
     val popularMovies: List<Movie> = emptyList(),
     val topRatedMovies: List<Movie> = emptyList(),
+    val arabicMovies: List<Movie> = emptyList(),
     val trendingSeries: List<Movie> = emptyList(),
     val popularSeries: List<Movie> = emptyList(),
     val topRatedSeries: List<Movie> = emptyList(),
+    val arabicSeries: List<Movie> = emptyList(),
     val anime: List<Movie> = emptyList(),
     val combined: List<Movie> = emptyList()
 )
@@ -47,8 +49,9 @@ data class PaginatedCatalogResult(
 
 /**
  * Primary media catalog & metadata repository.
- * Uses TMDB API via Cloudflare Worker proxy for catalog discovery, search, movie/TV details,
- * seasons/episodes, and IMDb ID resolution, with fallback to enabled Stremio catalog addons.
+ * Uses TMDB API via Cloudflare Worker proxy (cinestream-tmdb.tantanporte.workers.dev)
+ * exclusively for catalog discovery, search, movie/TV details, seasons/episodes, and IMDb ID resolution,
+ * with local Room cache fallback for offline resilience.
  */
 @Singleton
 class MovieRepositoryImpl @Inject constructor(
@@ -58,37 +61,44 @@ class MovieRepositoryImpl @Inject constructor(
     private val addons: StremioAddonRepository
 ) {
     fun getAllMovies(): Flow<List<Movie>> = flow {
-        addons.ensureSeeded()
         val items = fetchTmdbHomeCatalog()
         items.forEach { movieDao.insertMovie(it) }
         emit(items)
     }.flowOn(Dispatchers.IO)
 
     private suspend fun fetchTmdbHomeCatalog(): List<Movie> = coroutineScope {
+        var lastError: Throwable? = null
+
+        suspend fun <T> safeCall(block: suspend () -> T): T? {
+            return try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                lastError = t
+                null
+            }
+        }
+
         val trendingDeferred = async {
-            runCatching { tmdbApi.getTrendingMovies().results.map { it.toMovie() } }
-                .getOrElse { if (it is CancellationException) throw it else emptyList() }
+            safeCall { tmdbApi.getTrendingMovies().results.map { it.toMovie() } }.orEmpty()
         }
         val popularDeferred = async {
-            runCatching { tmdbApi.getPopularMovies().results.map { it.toMovie() } }
-                .getOrElse { if (it is CancellationException) throw it else emptyList() }
+            safeCall { tmdbApi.getPopularMovies().results.map { it.toMovie() } }.orEmpty()
         }
         val topRatedDeferred = async {
-            runCatching { tmdbApi.getTopRatedMovies().results.map { it.toMovie() } }
-                .getOrElse { if (it is CancellationException) throw it else emptyList() }
+            safeCall { tmdbApi.getTopRatedMovies().results.map { it.toMovie() } }.orEmpty()
         }
         val seriesDeferred = async {
-            runCatching { tmdbApi.getTrendingSeries().results.map { it.toCatalogMovie() } }
-                .getOrElse { if (it is CancellationException) throw it else emptyList() }
+            safeCall { tmdbApi.getTrendingSeries().results.map { it.toCatalogMovie() } }.orEmpty()
         }
         val latestSeriesDeferred = async {
-            runCatching { tmdbApi.getLatestSeries().results.map { it.toCatalogMovie() } }
-                .getOrElse { if (it is CancellationException) throw it else emptyList() }
+            safeCall { tmdbApi.getLatestSeries().results.map { it.toCatalogMovie() } }.orEmpty()
         }
         val animeDeferred = async {
-            runCatching {
+            safeCall {
                 tmdbApi.getAnimeSeries().results.map { it.toCatalogMovie().copy(type = "anime") }
-            }.getOrElse { if (it is CancellationException) throw it else emptyList() }
+            }.orEmpty()
         }
 
         val combined = (
@@ -100,13 +110,28 @@ class MovieRepositoryImpl @Inject constructor(
                 animeDeferred.await()
             ).distinctBy { "${it.type}:${it.id}" }
 
-        if (combined.isEmpty()) {
-            // Fallback to Stremio catalogs if TMDB proxy returned nothing or failed
-            addons.fetchHomeCatalogs()
-        } else {
-            combined
+        if (combined.isNotEmpty()) {
+            return@coroutineScope combined
         }
+
+        val cached = movieDao.getAllMovies().firstOrNull().orEmpty()
+        if (cached.isNotEmpty()) {
+            return@coroutineScope cached
+        }
+
+        if (lastError != null) {
+            throw lastError as Throwable
+        }
+        emptyList()
     }
+
+    suspend fun fetchHomeCatalogStructured(): CatalogFetchResult = fetchCatalogByCategory(
+        category = "all",
+        includeMovies = true,
+        includeSeries = true,
+        movieSortBy = "popularity.desc",
+        tvSortBy = "popularity.desc"
+    )
 
     suspend fun fetchCatalogByCategory(
         category: String,
@@ -130,8 +155,8 @@ class MovieRepositoryImpl @Inject constructor(
         }
 
         val normalizedCategory = normalizeCategoryKey(category)
-        val isMoviesTab = normalizedCategory == "movies" || (normalizedCategory == "all" && includeMovies && !includeSeries)
-        val isSeriesTab = normalizedCategory == "series" || (normalizedCategory == "all" && !includeMovies && includeSeries)
+        val isMoviesTab = normalizedCategory == "movies" || normalizedCategory == "foreign_movies" || (normalizedCategory == "all" && includeMovies && !includeSeries)
+        val isSeriesTab = normalizedCategory == "series" || normalizedCategory == "foreign_series" || (normalizedCategory == "all" && !includeMovies && includeSeries)
         val isAllTab = normalizedCategory == "all" && includeMovies && includeSeries
         val isAnimeTab = normalizedCategory == "anime"
 
@@ -140,20 +165,32 @@ class MovieRepositoryImpl @Inject constructor(
                 val trendingDef = async {
                     safeCall {
                         if (movieSortBy == "popularity.desc") {
-                            tmdbApi.getTrendingMovies().results.map { it.toMovie() }
+                            tmdbApi.getTrendingMovies().results
+                                .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                                .map { it.toMovie() }
                         } else {
                             tmdbApi.discoverMovies(
                                 sortBy = movieSortBy,
                                 minVotes = if (movieSortBy == "vote_average.desc") 50 else null
-                            ).results.map { it.toMovie() }
+                            ).results
+                                .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                                .map { it.toMovie() }
                         }
                     }.orEmpty()
                 }
                 val popularDef = async {
-                    safeCall { tmdbApi.getPopularMovies().results.map { it.toMovie() } }.orEmpty()
+                    safeCall {
+                        tmdbApi.getPopularMovies().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toMovie() }
+                    }.orEmpty()
                 }
                 val topRatedDef = async {
-                    safeCall { tmdbApi.getTopRatedMovies().results.map { it.toMovie() } }.orEmpty()
+                    safeCall {
+                        tmdbApi.getTopRatedMovies().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toMovie() }
+                    }.orEmpty()
                 }
                 val trending = trendingDef.await()
                 val popular = popularDef.await()
@@ -171,20 +208,32 @@ class MovieRepositoryImpl @Inject constructor(
                 val trendingDef = async {
                     safeCall {
                         if (tvSortBy == "popularity.desc") {
-                            tmdbApi.getTrendingSeries().results.map { it.toCatalogMovie() }
+                            tmdbApi.getTrendingSeries().results
+                                .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                                .map { it.toCatalogMovie() }
                         } else {
                             tmdbApi.discoverSeries(
                                 sortBy = tvSortBy,
                                 minVotes = if (tvSortBy == "vote_average.desc") 50 else null
-                            ).results.map { it.toCatalogMovie() }
+                            ).results
+                                .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                                .map { it.toCatalogMovie() }
                         }
                     }.orEmpty()
                 }
                 val popularDef = async {
-                    safeCall { tmdbApi.getPopularSeries().results.map { it.toCatalogMovie() } }.orEmpty()
+                    safeCall {
+                        tmdbApi.getPopularSeries().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toCatalogMovie() }
+                    }.orEmpty()
                 }
                 val topRatedDef = async {
-                    safeCall { tmdbApi.getTopRatedSeries().results.map { it.toCatalogMovie() } }.orEmpty()
+                    safeCall {
+                        tmdbApi.getTopRatedSeries().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toCatalogMovie() }
+                    }.orEmpty()
                 }
                 val trending = trendingDef.await()
                 val popular = popularDef.await()
@@ -199,12 +248,58 @@ class MovieRepositoryImpl @Inject constructor(
             }
 
             isAllTab -> {
-                val trendingMDef = async { safeCall { tmdbApi.getTrendingMovies().results.map { it.toMovie() } }.orEmpty() }
-                val popularMDef = async { safeCall { tmdbApi.getPopularMovies().results.map { it.toMovie() } }.orEmpty() }
-                val topRatedMDef = async { safeCall { tmdbApi.getTopRatedMovies().results.map { it.toMovie() } }.orEmpty() }
-                val trendingSDef = async { safeCall { tmdbApi.getTrendingSeries().results.map { it.toCatalogMovie() } }.orEmpty() }
-                val popularSDef = async { safeCall { tmdbApi.getPopularSeries().results.map { it.toCatalogMovie() } }.orEmpty() }
-                val topRatedSDef = async { safeCall { tmdbApi.getTopRatedSeries().results.map { it.toCatalogMovie() } }.orEmpty() }
+                val trendingMDef = async {
+                    safeCall {
+                        tmdbApi.getTrendingMovies().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toMovie() }
+                    }.orEmpty()
+                }
+                val popularMDef = async {
+                    safeCall {
+                        tmdbApi.getPopularMovies().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toMovie() }
+                    }.orEmpty()
+                }
+                val topRatedMDef = async {
+                    safeCall { tmdbApi.getTopRatedMovies().results.map { it.toMovie() } }.orEmpty()
+                }
+                val arabicMDef = async {
+                    safeCall {
+                        tmdbApi.discoverMovies(
+                            language = "ar",
+                            originalLanguage = "ar",
+                            sortBy = movieSortBy
+                        ).results.map { it.toMovie() }
+                    }.orEmpty()
+                }
+                val trendingSDef = async {
+                    safeCall {
+                        tmdbApi.getTrendingSeries().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toCatalogMovie() }
+                    }.orEmpty()
+                }
+                val popularSDef = async {
+                    safeCall {
+                        tmdbApi.getPopularSeries().results
+                            .filterNot { it.original_language.equals("ar", ignoreCase = true) }
+                            .map { it.toCatalogMovie() }
+                    }.orEmpty()
+                }
+                val topRatedSDef = async {
+                    safeCall { tmdbApi.getTopRatedSeries().results.map { it.toCatalogMovie() } }.orEmpty()
+                }
+                val arabicSDef = async {
+                    safeCall {
+                        tmdbApi.discoverSeries(
+                            language = "ar",
+                            originalLanguage = "ar",
+                            sortBy = tvSortBy
+                        ).results.map { it.toCatalogMovie().copy(type = "series") }
+                    }.orEmpty()
+                }
                 val animeDef = async {
                     safeCall {
                         tmdbApi.getAnimeSeries(sortBy = tvSortBy).results.map { it.toCatalogMovie().copy(type = "anime") }
@@ -214,19 +309,23 @@ class MovieRepositoryImpl @Inject constructor(
                 val trendingM = trendingMDef.await()
                 val popularM = popularMDef.await()
                 val topRatedM = topRatedMDef.await()
+                val arabicM = arabicMDef.await()
                 val trendingS = trendingSDef.await()
                 val popularS = popularSDef.await()
                 val topRatedS = topRatedSDef.await()
+                val arabicS = arabicSDef.await()
                 val animeList = animeDef.await()
-                val combined = (trendingM + popularM + topRatedM + trendingS + popularS + topRatedS + animeList)
+                val combined = (trendingM + popularM + arabicM + topRatedM + trendingS + popularS + arabicS + topRatedS + animeList)
                     .distinctBy { "${it.type}:${it.id}" }
                 CatalogFetchResult(
                     trendingMovies = (trendingM + popularM).distinctBy { it.id },
                     popularMovies = popularM,
                     topRatedMovies = topRatedM,
+                    arabicMovies = arabicM,
                     trendingSeries = (trendingS + popularS).distinctBy { it.id },
                     popularSeries = popularS,
                     topRatedSeries = topRatedS,
+                    arabicSeries = arabicS,
                     anime = animeList,
                     combined = combined
                 )
@@ -336,14 +435,15 @@ class MovieRepositoryImpl @Inject constructor(
         if (cached.isEmpty()) return emptyList()
         val normalized = normalizeCategoryKey(category)
         return cached.filter { movie ->
-            val typeMatch = when {
-                normalized == "movies" -> movie.type == "movie"
-                normalized == "series" -> movie.type == "series" || movie.type == "anime"
-                normalized == "anime" -> movie.type == "anime" || movie.genre.any { it.contains("أنمي") || it.contains("anime", true) }
+            val typeMatch = when (normalized) {
+                "movies", "foreign_movies", "arabic_movies" -> movie.type == "movie"
+                "series", "foreign_series", "arabic_series" -> movie.type == "series" || movie.type == "anime"
+                "anime" -> movie.type == "anime" || movie.genre.any { it.contains("أنمي") || it.contains("anime", true) }
                 else -> (includeMovies && movie.type == "movie") || (includeSeries && (movie.type == "series" || movie.type == "anime"))
             }
             val genreMatch = when (normalized) {
-                "all", "movies", "series", "anime" -> true
+                "all", "trending", "movies", "foreign_movies", "arabic_movies",
+                "series", "foreign_series", "arabic_series", "anime", "other" -> true
                 else -> {
                     val aliases = GENRE_ALIASES[normalized].orEmpty()
                     movie.genre.any { g ->
@@ -365,6 +465,14 @@ class MovieRepositoryImpl @Inject constructor(
         includeMovies: Boolean = true,
         includeSeries: Boolean = true
     ): PaginatedCatalogResult = withContext(Dispatchers.IO) {
+        if (page > MAX_TMDB_PAGE) {
+            return@withContext PaginatedCatalogResult(
+                items = emptyList(),
+                page = page,
+                totalPages = MAX_TMDB_PAGE,
+                hasMore = false
+            )
+        }
         coroutineScope {
             var lastError: Throwable? = null
 
@@ -379,52 +487,212 @@ class MovieRepositoryImpl @Inject constructor(
             }
         }
 
+        val normalizedGenreFilter = categoryName.takeIf { it.isNotBlank() }
+            ?.let(::normalizeCategoryKey)
+            ?.takeIf { it != "all" }
+        val selectedMovieGenreId = normalizedGenreFilter?.let {
+            MOVIE_GENRE_MAP[it] ?: MOVIE_GENRE_MAP[categoryName.trim()]
+        }
+        val selectedTvGenreId = normalizedGenreFilter?.let {
+            TV_GENRE_MAP[it] ?: TV_GENRE_MAP[categoryName.trim()]
+        }
+
         val result = when (mode) {
-            "movies" -> {
-                val response = safeCall {
-                    when (movieSortBy) {
-                        "popularity.desc" -> tmdbApi.getPopularMovies(page = page)
-                        "vote_average.desc" -> tmdbApi.getTopRatedMovies(page = page)
-                        else -> tmdbApi.discoverMovies(
-                            sortBy = movieSortBy,
-                            minVotes = 15,
-                            page = page
-                        )
+            "trending" -> {
+                val moviesDef = if (includeMovies) {
+                    async {
+                        safeCall {
+                            if (selectedMovieGenreId != null) {
+                                tmdbApi.discoverMovies(
+                                    genreIds = selectedMovieGenreId,
+                                    sortBy = movieSortBy,
+                                    minVotes = if (movieSortBy == "vote_average.desc") 50 else 10,
+                                    page = page
+                                )
+                            } else if (movieSortBy == "popularity.desc") {
+                                tmdbApi.getTrendingMovies(page = page)
+                            } else {
+                                tmdbApi.discoverMovies(
+                                    sortBy = movieSortBy,
+                                    minVotes = if (movieSortBy == "vote_average.desc") 50 else 10,
+                                    page = page
+                                )
+                            }
+                        }
                     }
-                }
-                val items = response?.results.orEmpty()
+                } else null
+                val seriesDef = if (includeSeries) {
+                    async {
+                        safeCall {
+                            if (selectedTvGenreId != null) {
+                                tmdbApi.discoverSeries(
+                                    genreIds = selectedTvGenreId,
+                                    sortBy = tvSortBy,
+                                    minVotes = if (tvSortBy == "vote_average.desc") 30 else 5,
+                                    page = page
+                                )
+                            } else if (tvSortBy == "popularity.desc") {
+                                tmdbApi.getTrendingSeries(page = page)
+                            } else {
+                                tmdbApi.discoverSeries(
+                                    sortBy = tvSortBy,
+                                    minVotes = if (tvSortBy == "vote_average.desc") 30 else 5,
+                                    page = page
+                                )
+                            }
+                        }
+                    }
+                } else null
+
+                val moviesRes = moviesDef?.await()
+                val seriesRes = seriesDef?.await()
+                val movieItems = moviesRes?.results.orEmpty()
                     .filter { !it.poster_path.isNullOrBlank() || it.title.isNotBlank() }
                     .map { it.toMovie() }
-                val totalPages = response?.total_pages ?: page
+                val seriesItems = seriesRes?.results.orEmpty()
+                    .filter { !it.poster_path.isNullOrBlank() || it.name.isNotBlank() }
+                    .map { it.toCatalogMovie() }
+                val interleaved = buildList {
+                    val maxLen = maxOf(movieItems.size, seriesItems.size)
+                    for (i in 0 until maxLen) {
+                        movieItems.getOrNull(i)?.let(::add)
+                        seriesItems.getOrNull(i)?.let(::add)
+                    }
+                }.distinctBy { "${it.type}:${it.id}" }
+                val totalPages = maxOf(moviesRes?.total_pages ?: 1, seriesRes?.total_pages ?: 1)
+                    .coerceAtMost(MAX_TMDB_PAGE)
+                val hasRawResults = moviesRes?.results.orEmpty().isNotEmpty() || seriesRes?.results.orEmpty().isNotEmpty()
                 PaginatedCatalogResult(
-                    items = items,
+                    items = interleaved,
                     page = page,
                     totalPages = totalPages,
-                    hasMore = page < totalPages && items.isNotEmpty()
+                    hasMore = page < totalPages && hasRawResults
                 )
             }
 
-            "series" -> {
+            "movies", "foreign_movies" -> {
+                val excludeArabic = mode == "foreign_movies"
                 val response = safeCall {
-                    when (tvSortBy) {
-                        "popularity.desc" -> tmdbApi.getPopularSeries(page = page)
-                        "vote_average.desc" -> tmdbApi.getTopRatedSeries(page = page)
-                        else -> tmdbApi.discoverSeries(
-                            sortBy = tvSortBy,
-                            minVotes = 10,
+                    if (selectedMovieGenreId != null) {
+                        tmdbApi.discoverMovies(
+                            genreIds = selectedMovieGenreId,
+                            sortBy = movieSortBy,
+                            minVotes = if (movieSortBy == "vote_average.desc") 50 else 15,
                             page = page
                         )
+                    } else {
+                        when (movieSortBy) {
+                            "popularity.desc" -> tmdbApi.getPopularMovies(page = page)
+                            "vote_average.desc" -> tmdbApi.getTopRatedMovies(page = page)
+                            else -> tmdbApi.discoverMovies(
+                                sortBy = movieSortBy,
+                                minVotes = 15,
+                                page = page
+                            )
+                        }
                     }
                 }
-                val items = response?.results.orEmpty()
-                    .filter { !it.poster_path.isNullOrBlank() || it.name.isNotBlank() }
-                    .map { it.toCatalogMovie().copy(type = "series") }
-                val totalPages = response?.total_pages ?: page
+                val rawResults = response?.results.orEmpty()
+                val items = rawResults
+                    .filter { (!excludeArabic || !it.original_language.equals("ar", ignoreCase = true)) && (!it.poster_path.isNullOrBlank() || it.title.isNotBlank()) }
+                    .map { it.toMovie() }
+                val totalPages = (response?.total_pages ?: page).coerceAtMost(MAX_TMDB_PAGE)
                 PaginatedCatalogResult(
                     items = items,
                     page = page,
                     totalPages = totalPages,
-                    hasMore = page < totalPages && items.isNotEmpty()
+                    hasMore = page < totalPages && rawResults.isNotEmpty()
+                )
+            }
+
+            "arabic_movies" -> {
+                val minVotes = when (movieSortBy) {
+                    "vote_average.desc" -> 10
+                    else -> null
+                }
+                val response = safeCall {
+                    tmdbApi.discoverMovies(
+                        language = "ar",
+                        originalLanguage = "ar",
+                        genreIds = selectedMovieGenreId,
+                        sortBy = movieSortBy,
+                        minVotes = minVotes,
+                        page = page
+                    )
+                }
+                val rawResults = response?.results.orEmpty()
+                val items = rawResults
+                    .filter { !it.poster_path.isNullOrBlank() || it.title.isNotBlank() }
+                    .map { it.toMovie() }
+                val totalPages = (response?.total_pages ?: page).coerceAtMost(MAX_TMDB_PAGE)
+                PaginatedCatalogResult(
+                    items = items,
+                    page = page,
+                    totalPages = totalPages,
+                    hasMore = page < totalPages && rawResults.isNotEmpty()
+                )
+            }
+
+            "series", "foreign_series" -> {
+                val excludeArabic = mode == "foreign_series"
+                val response = safeCall {
+                    if (selectedTvGenreId != null) {
+                        tmdbApi.discoverSeries(
+                            genreIds = selectedTvGenreId,
+                            sortBy = tvSortBy,
+                            minVotes = if (tvSortBy == "vote_average.desc") 30 else 10,
+                            page = page
+                        )
+                    } else {
+                        when (tvSortBy) {
+                            "popularity.desc" -> tmdbApi.getPopularSeries(page = page)
+                            "vote_average.desc" -> tmdbApi.getTopRatedSeries(page = page)
+                            else -> tmdbApi.discoverSeries(
+                                sortBy = tvSortBy,
+                                minVotes = 10,
+                                page = page
+                            )
+                        }
+                    }
+                }
+                val rawResults = response?.results.orEmpty()
+                val items = rawResults
+                    .filter { (!excludeArabic || !it.original_language.equals("ar", ignoreCase = true)) && (!it.poster_path.isNullOrBlank() || it.name.isNotBlank()) }
+                    .map { it.toCatalogMovie().copy(type = "series") }
+                val totalPages = (response?.total_pages ?: page).coerceAtMost(MAX_TMDB_PAGE)
+                PaginatedCatalogResult(
+                    items = items,
+                    page = page,
+                    totalPages = totalPages,
+                    hasMore = page < totalPages && rawResults.isNotEmpty()
+                )
+            }
+
+            "arabic_series" -> {
+                val minVotes = when (tvSortBy) {
+                    "vote_average.desc" -> 5
+                    else -> null
+                }
+                val response = safeCall {
+                    tmdbApi.discoverSeries(
+                        language = "ar",
+                        originalLanguage = "ar",
+                        genreIds = selectedTvGenreId,
+                        sortBy = tvSortBy,
+                        minVotes = minVotes,
+                        page = page
+                    )
+                }
+                val rawResults = response?.results.orEmpty()
+                val items = rawResults
+                    .filter { !it.poster_path.isNullOrBlank() || it.name.isNotBlank() }
+                    .map { it.toCatalogMovie().copy(type = "series") }
+                val totalPages = (response?.total_pages ?: page).coerceAtMost(MAX_TMDB_PAGE)
+                PaginatedCatalogResult(
+                    items = items,
+                    page = page,
+                    totalPages = totalPages,
+                    hasMore = page < totalPages && rawResults.isNotEmpty()
                 )
             }
 
@@ -434,31 +702,38 @@ class MovieRepositoryImpl @Inject constructor(
                     "first_air_date.desc" -> 5
                     else -> null
                 }
+                val effectiveGenreIds = if (selectedTvGenreId != null && selectedTvGenreId != "16") {
+                    "16,$selectedTvGenreId"
+                } else {
+                    "16"
+                }
                 val response = safeCall {
                     tmdbApi.discoverSeries(
-                        genreIds = "16",
+                        genreIds = effectiveGenreIds,
                         originalLanguage = "ja",
                         sortBy = tvSortBy,
                         minVotes = minVotes,
                         page = page
                     )
                 }
-                val items = response?.results.orEmpty()
+                val rawResults = response?.results.orEmpty()
+                val items = rawResults
                     .filter { !it.poster_path.isNullOrBlank() || it.name.isNotBlank() }
                     .map { it.toCatalogMovie().copy(type = "anime") }
-                val totalPages = response?.total_pages ?: page
+                val totalPages = (response?.total_pages ?: page).coerceAtMost(MAX_TMDB_PAGE)
                 PaginatedCatalogResult(
                     items = items,
                     page = page,
                     totalPages = totalPages,
-                    hasMore = page < totalPages && items.isNotEmpty()
+                    hasMore = page < totalPages && rawResults.isNotEmpty()
                 )
             }
 
             else -> {
                 val normalizedCategory = normalizeCategoryKey(categoryName)
-                val movieGenreId = MOVIE_GENRE_MAP[normalizedCategory] ?: MOVIE_GENRE_MAP[categoryName.trim()]
-                val tvGenreId = TV_GENRE_MAP[normalizedCategory] ?: TV_GENRE_MAP[categoryName.trim()]
+                val isAllCategory = normalizedCategory.isBlank() || normalizedCategory == "all"
+                val movieGenreId = if (isAllCategory) null else (MOVIE_GENRE_MAP[normalizedCategory] ?: MOVIE_GENRE_MAP[categoryName.trim()])
+                val tvGenreId = if (isAllCategory) null else (TV_GENRE_MAP[normalizedCategory] ?: TV_GENRE_MAP[categoryName.trim()])
                 val movieMinVotes = when (movieSortBy) {
                     "vote_average.desc" -> 50
                     "primary_release_date.desc" -> 10
@@ -470,7 +745,7 @@ class MovieRepositoryImpl @Inject constructor(
                     else -> null
                 }
 
-                val moviesDef = if (includeMovies && movieGenreId != null) {
+                val moviesDef = if (includeMovies && (isAllCategory || movieGenreId != null)) {
                     async {
                         safeCall {
                             tmdbApi.discoverMovies(
@@ -483,7 +758,7 @@ class MovieRepositoryImpl @Inject constructor(
                     }
                 } else null
 
-                val seriesDef = if (includeSeries && tvGenreId != null) {
+                val seriesDef = if (includeSeries && (isAllCategory || tvGenreId != null)) {
                     async {
                         safeCall {
                             tmdbApi.discoverSeries(
@@ -513,12 +788,13 @@ class MovieRepositoryImpl @Inject constructor(
                 val maxTotalPages = maxOf(
                     moviesRes?.total_pages ?: 1,
                     seriesRes?.total_pages ?: 1
-                )
+                ).coerceAtMost(MAX_TMDB_PAGE)
+                val hasRawResults = moviesRes?.results.orEmpty().isNotEmpty() || seriesRes?.results.orEmpty().isNotEmpty()
                 PaginatedCatalogResult(
                     items = interleaved,
                     page = page,
                     totalPages = maxTotalPages,
-                    hasMore = page < maxTotalPages && interleaved.isNotEmpty()
+                    hasMore = page < maxTotalPages && hasRawResults
                 )
             }
         }
@@ -532,17 +808,24 @@ class MovieRepositoryImpl @Inject constructor(
         if (page == 1) {
             val cached = movieDao.getAllMovies().firstOrNull().orEmpty()
             val fallbackCategory = when (mode) {
-                "movies" -> "movies"
-                "series" -> "series"
-                "anime" -> "anime"
+                "trending", "movies", "foreign_movies", "arabic_movies",
+                "series", "foreign_series", "arabic_series", "anime" -> mode
                 else -> categoryName
             }
-            val filtered = filterCachedCatalog(
+            var filtered = filterCachedCatalog(
                 cached = cached,
                 category = fallbackCategory,
                 includeMovies = includeMovies,
                 includeSeries = includeSeries
             )
+            if (normalizedGenreFilter != null && normalizedGenreFilter != fallbackCategory) {
+                filtered = filterCachedCatalog(
+                    cached = filtered,
+                    category = normalizedGenreFilter,
+                    includeMovies = includeMovies,
+                    includeSeries = includeSeries
+                )
+            }
             if (filtered.isNotEmpty()) {
                 return@coroutineScope PaginatedCatalogResult(
                     items = filtered,
@@ -560,27 +843,116 @@ class MovieRepositoryImpl @Inject constructor(
         }
     }
 
+    suspend fun searchMoviesPaginated(
+        query: String,
+        page: Int = 1
+    ): PaginatedCatalogResult = withContext(Dispatchers.IO) {
+        val normalized = query.trim()
+        if (normalized.isBlank() || page > MAX_TMDB_PAGE) {
+            return@withContext PaginatedCatalogResult(
+                items = emptyList(),
+                page = page,
+                totalPages = MAX_TMDB_PAGE,
+                hasMore = false
+            )
+        }
+        var lastError: Throwable? = null
+        val (tmdbResults, maxTotalPages, hasRawResults) = coroutineScope {
+            val moviesDef = async {
+                try {
+                    tmdbApi.searchMovies(query = normalized, page = page)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Throwable) {
+                    lastError = t
+                    null
+                }
+            }
+            val seriesDef = async {
+                try {
+                    tmdbApi.searchSeries(query = normalized, page = page)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Throwable) {
+                    lastError = t
+                    null
+                }
+            }
+            val moviesRes = moviesDef.await()
+            val seriesRes = seriesDef.await()
+            val movieItems = moviesRes?.results.orEmpty().map { it.toMovie() }
+            val seriesItems = seriesRes?.results.orEmpty().map { it.toCatalogMovie() }
+            val interleaved = buildList {
+                val maxLen = maxOf(movieItems.size, seriesItems.size)
+                for (i in 0 until maxLen) {
+                    movieItems.getOrNull(i)?.let(::add)
+                    seriesItems.getOrNull(i)?.let(::add)
+                }
+            }.distinctBy { "${it.type}:${it.id}" }
+            val totalPages = maxOf(
+                moviesRes?.total_pages ?: 1,
+                seriesRes?.total_pages ?: 1
+            ).coerceAtMost(MAX_TMDB_PAGE)
+            val rawAny = moviesRes?.results.orEmpty().isNotEmpty() || seriesRes?.results.orEmpty().isNotEmpty()
+            Triple(interleaved, totalPages, rawAny)
+        }
+
+        if (tmdbResults.isNotEmpty()) {
+            tmdbResults.forEach { movieDao.insertMovie(it) }
+            return@withContext PaginatedCatalogResult(
+                items = tmdbResults,
+                page = page,
+                totalPages = maxTotalPages,
+                hasMore = page < maxTotalPages && hasRawResults
+            )
+        }
+
+        if (page == 1) {
+            val localMatches = movieDao.searchMovies(normalized).firstOrNull().orEmpty()
+            if (localMatches.isNotEmpty()) {
+                return@withContext PaginatedCatalogResult(
+                    items = localMatches,
+                    page = 1,
+                    totalPages = 1,
+                    hasMore = false
+                )
+            }
+            if (lastError != null) {
+                throw lastError as Throwable
+            }
+        } else if (lastError != null && !hasRawResults) {
+            throw lastError as Throwable
+        }
+
+        PaginatedCatalogResult(
+            items = emptyList(),
+            page = page,
+            totalPages = maxTotalPages,
+            hasMore = false
+        )
+    }
+
     fun searchMovies(query: String): Flow<List<Movie>> = flow {
         val normalized = query.trim()
         if (normalized.isBlank()) {
             emit(emptyList())
             return@flow
         }
-        val results = coroutineScope {
-            val moviesDef = async {
-                runCatching { tmdbApi.searchMovies(normalized).results.map { it.toMovie() } }
-                    .getOrElse { if (it is CancellationException) throw it else emptyList() }
-            }
-            val seriesDef = async {
-                runCatching { tmdbApi.searchSeries(normalized).results.map { it.toCatalogMovie() } }
-                    .getOrElse { if (it is CancellationException) throw it else emptyList() }
-            }
-            val tmdbResults = (moviesDef.await() + seriesDef.await()).distinctBy { "${it.type}:${it.id}" }
-            if (tmdbResults.isNotEmpty()) tmdbResults else addons.searchCatalogs(normalized)
-        }
-        results.forEach { movieDao.insertMovie(it) }
-        emit(results)
+        emit(searchMoviesPaginated(normalized, page = 1).items)
     }.flowOn(Dispatchers.IO)
+
+    private suspend fun resolveTmdbNumericId(itemId: String, isSeries: Boolean): Int? {
+        itemId.toIntOrNull()?.let { return it }
+        if (!itemId.startsWith("tt", ignoreCase = true)) return null
+        val findRes = runCatching { tmdbApi.findByExternalId(itemId) }
+            .getOrElse { if (it is CancellationException) throw it else null }
+            ?: return null
+        return if (isSeries) {
+            findRes.tv_results.firstOrNull()?.id ?: findRes.movie_results.firstOrNull()?.id
+        } else {
+            findRes.movie_results.firstOrNull()?.id ?: findRes.tv_results.firstOrNull()?.id
+        }
+    }
 
     /**
      * Resolves full movie/series details including IMDb ID (tt...) required by Stremio stream addons,
@@ -596,9 +968,9 @@ class MovieRepositoryImpl @Inject constructor(
         val isSeries = !itemType.equals("movie", ignoreCase = true)
         val isArabicUi = uiLanguageCode.equals(CinemaHubPreferences.LANG_AR, ignoreCase = true)
 
-        if (!itemId.startsWith("tt")) {
-            val tmdbNumericId = itemId.toIntOrNull()
-            if (tmdbNumericId != null) {
+        val tmdbNumericId = resolveTmdbNumericId(itemId, isSeries)
+        if (tmdbNumericId != null) {
+            run {
                 if (isSeries) {
                     val tvEnDef = async {
                         runCatching { tmdbApi.getTvDetails(tmdbNumericId, language = "en-US") }
@@ -786,15 +1158,6 @@ class MovieRepositoryImpl @Inject constructor(
             }
         }
 
-        // Stremio meta fallback (handles tt... IDs or proxy errors)
-        val addonDetails = addons.getMetaWithEpisodes(itemId, itemType)
-        if (addonDetails?.movie != null) {
-            movieDao.insertMovie(addonDetails.movie)
-            return@coroutineScope addonDetails.copy(
-                releaseInfoFormatted = sanitizeReleaseRange(addonDetails.movie.releaseDate)
-            )
-        }
-
         val cached = movieDao.getMovie(itemId, itemType).firstOrNull()
         MediaDetailsResult(
             movie = cached,
@@ -811,8 +1174,8 @@ class MovieRepositoryImpl @Inject constructor(
     ): List<EpisodeInfo> = withContext(Dispatchers.IO) {
         coroutineScope {
         val isArabicUi = uiLanguageCode.equals(CinemaHubPreferences.LANG_AR, ignoreCase = true)
-        if (!tvId.startsWith("tt")) {
-            val tmdbId = tvId.toIntOrNull() ?: return@coroutineScope emptyList()
+        val tmdbId = resolveTmdbNumericId(tvId, isSeries = true) ?: return@coroutineScope emptyList()
+        if (true) {
             val seasonEnDef = async {
                 runCatching {
                     tmdbApi.getTvSeasonDetails(tmdbId, seasonNumber, language = "en-US")
@@ -865,9 +1228,7 @@ class MovieRepositoryImpl @Inject constructor(
                 }
             }
         }
-
-        val meta = addons.getMetaWithEpisodes(tvId, "series") ?: return@coroutineScope emptyList()
-        meta.allEpisodes.filter { it.seasonNumber == seasonNumber }
+        emptyList()
         }
     }
 
@@ -994,9 +1355,15 @@ class MovieRepositoryImpl @Inject constructor(
     private fun normalizeCategoryKey(category: String): String = when (category.trim().lowercase()) {
         "الكل", "all" -> "all"
         "قنوات", "channels", "live" -> "channels"
+        "الأكثر رواجاً", "الاكثر رواجا", "الاكتر رواجا", "رواجاً", "رواجا", "trending" -> "trending"
         "أفلام", "movies" -> "movies"
+        "أفلام أجنبية", "افلام اجنبية", "foreign_movies" -> "foreign_movies"
+        "أفلام عربية", "افلام عربية", "arabic_movies" -> "arabic_movies"
         "مسلسلات", "series" -> "series"
-        "أنمي", "anime", "animation" -> "anime"
+        "مسلسلات أجنبية", "مسلسلات اجنبية", "foreign_series" -> "foreign_series"
+        "مسلسلات عربية", "arabic_series" -> "arabic_series"
+        "أنمي", "انيمي", "anime", "animation" -> "anime"
+        "أخرى", "اخرى", "other" -> "other"
         "أكشن", "action" -> "action"
         "دراما", "drama" -> "drama"
         "كوميديا", "comedy" -> "comedy"
@@ -1004,6 +1371,10 @@ class MovieRepositoryImpl @Inject constructor(
         "رعب", "horror" -> "horror"
         "خيال علمي", "sci-fi", "scifi", "science fiction" -> "scifi"
         "مغامرة", "adventure" -> "adventure"
+        "جريمة", "crime" -> "crime"
+        "رومانسية", "romance" -> "romance"
+        "وثائقي", "documentary" -> "documentary"
+        "عائلي", "family" -> "family"
         else -> category.trim().lowercase()
     }
 
@@ -1033,8 +1404,9 @@ class MovieRepositoryImpl @Inject constructor(
         movieDao.insertMovie(movie)
     }
 
-    private companion object {
-        val YEAR_REGEX = Regex("""\b\d{4}\b""")
+    companion object {
+        const val MAX_TMDB_PAGE = 500
+        private val YEAR_REGEX = Regex("""\b\d{4}\b""")
         val LANGUAGE_NAMES_AR = mapOf(
             "en" to "الإنجليزية",
             "ar" to "العربية",
@@ -1075,6 +1447,11 @@ class MovieRepositoryImpl @Inject constructor(
             "horror" to "27", "رعب" to "27",
             "scifi" to "878", "sci-fi" to "878", "خيال علمي" to "878",
             "adventure" to "12", "مغامرة" to "12",
+            "crime" to "80", "جريمة" to "80",
+            "romance" to "10749", "رومانسية" to "10749",
+            "documentary" to "99", "وثائقي" to "99",
+            "family" to "10751", "عائلي" to "10751",
+            "other" to "99|36|10752|37|9648", "أخرى" to "99|36|10752|37|9648",
             "anime" to "16", "أنمي" to "16"
         )
         val TV_GENRE_MAP = mapOf(
@@ -1085,6 +1462,11 @@ class MovieRepositoryImpl @Inject constructor(
             "horror" to "9648|10765", "رعب" to "9648|10765",
             "scifi" to "10765", "sci-fi" to "10765", "خيال علمي" to "10765",
             "adventure" to "10759", "مغامرة" to "10759",
+            "crime" to "80", "جريمة" to "80",
+            "romance" to "18", "رومانسية" to "18",
+            "documentary" to "99", "وثائقي" to "99",
+            "family" to "10751", "عائلي" to "10751",
+            "other" to "99|9648|10768|37", "أخرى" to "99|9648|10768|37",
             "anime" to "16", "أنمي" to "16"
         )
         val GENRE_ALIASES = mapOf(
@@ -1095,6 +1477,10 @@ class MovieRepositoryImpl @Inject constructor(
             "horror" to listOf("horror", "رعب"),
             "scifi" to listOf("sci-fi", "science fiction", "خيال علمي"),
             "adventure" to listOf("adventure", "مغامرة"),
+            "crime" to listOf("crime", "جريمة"),
+            "romance" to listOf("romance", "رومانسية"),
+            "documentary" to listOf("documentary", "وثائقي"),
+            "family" to listOf("family", "عائلي"),
             "anime" to listOf("anime", "animation", "أنمي")
         )
     }

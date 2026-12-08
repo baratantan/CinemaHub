@@ -1,5 +1,6 @@
 package com.cinemahub.app.presentation.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ fun SettingsScreen(
     val streamAddonsCount = addons.count {
         it.isEnabled && ("stream" in it.resources || "torrent" in it.resources)
     }
+    BackHandler(enabled = onBackClick != null) { onBackClick?.invoke() }
 
     Column(
         Modifier

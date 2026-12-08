@@ -9,6 +9,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.size.Precision
+import com.cinemahub.app.security.AppIntegrityGuard
 import com.cinemahub.app.torrent.TorrentStreamer
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,10 @@ class CinemaHubApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        val integrityReport = AppIntegrityGuard.evaluate(this)
+        if (integrityReport.shouldBlockExecution) {
+            return
+        }
         val rootCacheDir = cacheDir
         appInitScope.launch {
             TorrentStreamer.cleanCache(rootCacheDir)

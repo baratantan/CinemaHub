@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -130,6 +131,7 @@ import androidx.media3.ui.PlayerView
 import com.cinemahub.app.data.network.stremio.AddonStream
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
+import com.cinemahub.app.data.preferences.PlaybackPositionStore
 import com.cinemahub.app.presentation.viewmodel.PlayerViewModel
 import com.cinemahub.app.presentation.viewmodel.WatchHistoryViewModel
 import com.cinemahub.app.torrent.TorrentMetadataException
@@ -207,7 +209,6 @@ fun VideoPlayerScreen(
         mutableStateOf(initialEpisodeNumber ?: parsedInitialPair?.second)
     }
     var currentChannelId by remember(videoUrl) { mutableStateOf(initialChannelId) }
-    var skipInitialResume by remember(videoUrl) { mutableStateOf(false) }
 
     val playableCandidates = remember(currentVideoUrl, currentFallbackStreams, currentHeaders) {
         val primary = currentVideoUrl.takeIf(String::isNotBlank)?.let {
@@ -280,7 +281,31 @@ fun VideoPlayerScreen(
     var isScreenLocked by remember { mutableStateOf(false) }
     var showUnlockPrompt by remember { mutableStateOf(false) }
     var unlockPromptToken by remember { mutableIntStateOf(0) }
-    var resumeApplied by remember(currentVideoUrl) { mutableStateOf(false) }
+    val playbackPositionKey = remember(
+        movieId,
+        itemType,
+        imdbId,
+        currentTitle,
+        currentSeasonNumber,
+        currentEpisodeNumber,
+        currentEpisodeLabel,
+        currentVideoUrl,
+        isLiveMode
+    ) {
+        PlaybackPositionStore.buildKey(
+            itemId = movieId,
+            itemType = itemType,
+            seasonNumber = currentSeasonNumber,
+            episodeNumber = currentEpisodeNumber,
+            episodeLabel = currentEpisodeLabel,
+            title = currentTitle,
+            imdbId = imdbId,
+            videoUrl = currentVideoUrl,
+            isLiveStream = isLiveMode
+        )
+    }
+    var pendingResumePositionMs by remember(playbackPositionKey) { mutableStateOf<Long?>(null) }
+    var resumeDecisionResolved by remember(playbackPositionKey) { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
     val savedSubtitlePrefs by CinemaHubPreferences.observeSubtitleStyle(context)
@@ -399,6 +424,8 @@ fun VideoPlayerScreen(
     val latestCurrentBackdropUrl by rememberUpdatedState(currentBackdropUrl)
     val latestCurrentEpisodeLabel by rememberUpdatedState(currentEpisodeLabel)
     val latestItemType by rememberUpdatedState(itemType)
+    val latestPlaybackPositionKey by rememberUpdatedState(playbackPositionKey)
+    val latestPendingResumePositionMs by rememberUpdatedState(pendingResumePositionMs)
     val latestActivity by rememberUpdatedState(activity)
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -406,6 +433,14 @@ fun VideoPlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (!playing && !latestIsLiveMode && latestPendingResumePositionMs == null) {
+                    PlaybackPositionStore.savePosition(
+                        context = context,
+                        key = latestPlaybackPositionKey,
+                        positionMs = exoPlayer.currentPosition,
+                        durationMs = exoPlayer.duration
+                    )
+                }
             }
 
             override fun onRenderedFirstFrame() {
@@ -417,6 +452,9 @@ fun VideoPlayerScreen(
                 if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
                     duration = exoPlayer.duration.coerceAtLeast(0L)
                     detectedLiveWindow = exoPlayer.isCurrentMediaItemLive
+                }
+                if (state == Player.STATE_ENDED && !latestIsLiveMode && latestPendingResumePositionMs == null) {
+                    PlaybackPositionStore.clearPosition(context, latestPlaybackPositionKey)
                 }
             }
 
@@ -450,6 +488,29 @@ fun VideoPlayerScreen(
         }
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                val posMs = exoPlayer.currentPosition
+                val durMs = exoPlayer.duration
+                if (!latestIsLiveMode && latestPendingResumePositionMs == null) {
+                    PlaybackPositionStore.savePosition(
+                        context = context,
+                        key = latestPlaybackPositionKey,
+                        positionMs = posMs,
+                        durationMs = durMs
+                    )
+                    if (latestMovieId.isNotBlank() && latestActiveStreamUrl.isNotBlank()) {
+                        historyViewModel.saveProgress(
+                            latestMovieId,
+                            latestCurrentTitle,
+                            latestActiveStreamUrl,
+                            posMs,
+                            durMs,
+                            latestCurrentPosterUrl,
+                            latestItemType,
+                            latestCurrentBackdropUrl,
+                            latestCurrentEpisodeLabel
+                        )
+                    }
+                }
                 if (exoPlayer.isPlaying) {
                     exoPlayer.pause()
                 }
@@ -458,18 +519,28 @@ fun VideoPlayerScreen(
         exoPlayer.addListener(listener)
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onDispose {
-            if (!latestIsLiveMode && latestMovieId.isNotBlank() && latestActiveStreamUrl.isNotBlank()) {
-                historyViewModel.saveProgress(
-                    latestMovieId,
-                    latestCurrentTitle,
-                    latestActiveStreamUrl,
-                    exoPlayer.currentPosition,
-                    exoPlayer.duration,
-                    latestCurrentPosterUrl,
-                    latestItemType,
-                    latestCurrentBackdropUrl,
-                    latestCurrentEpisodeLabel
+            val posMs = exoPlayer.currentPosition
+            val durMs = exoPlayer.duration
+            if (!latestIsLiveMode && latestPendingResumePositionMs == null) {
+                PlaybackPositionStore.savePosition(
+                    context = context,
+                    key = latestPlaybackPositionKey,
+                    positionMs = posMs,
+                    durationMs = durMs
                 )
+                if (latestMovieId.isNotBlank() && latestActiveStreamUrl.isNotBlank()) {
+                    historyViewModel.saveProgress(
+                        latestMovieId,
+                        latestCurrentTitle,
+                        latestActiveStreamUrl,
+                        posMs,
+                        durMs,
+                        latestCurrentPosterUrl,
+                        latestItemType,
+                        latestCurrentBackdropUrl,
+                        latestCurrentEpisodeLabel
+                    )
+                }
             }
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
@@ -480,6 +551,57 @@ fun VideoPlayerScreen(
             runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
             playerViewModel.cancelOngoingLoads()
             latestActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    var isExiting by remember { mutableStateOf(false) }
+    val exitPlayerSafely: () -> Unit = exit@{
+        if (isExiting) return@exit
+        isExiting = true
+        val posMs = exoPlayer.currentPosition
+        val durMs = exoPlayer.duration
+        if (!isLiveMode && pendingResumePositionMs == null) {
+            PlaybackPositionStore.savePosition(
+                context = context,
+                key = playbackPositionKey,
+                positionMs = posMs,
+                durationMs = durMs
+            )
+            if (movieId.isNotBlank() && activeStreamUrl.isNotBlank()) {
+                historyViewModel.saveProgress(
+                    movieId,
+                    currentTitle,
+                    activeStreamUrl,
+                    posMs,
+                    durMs,
+                    currentPosterUrl,
+                    itemType,
+                    currentBackdropUrl,
+                    currentEpisodeLabel
+                )
+            }
+        }
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        TorrentStreamer.stop()
+        runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
+        playerViewModel.cancelOngoingLoads()
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        onBackClick()
+    }
+
+    BackHandler {
+        when {
+            isScreenLocked -> {
+                showUnlockPrompt = true
+                unlockPromptToken += 1
+            }
+            showChannelsDrawer -> showChannelsDrawer = false
+            showEpisodesDrawer -> showEpisodesDrawer = false
+            showSubtitleSettingsDialog -> showSubtitleSettingsDialog = false
+            showSubtitleDialog -> showSubtitleDialog = false
+            showSpeedDialog -> showSpeedDialog = false
+            else -> exitPlayerSafely()
         }
     }
 
@@ -566,7 +688,16 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(effectivePlayUrl, activeRequestHeaders, allSubtitles, forceHlsMime, isLiveMode, isUrlAllowed, isTorrentSource) {
+    LaunchedEffect(
+        effectivePlayUrl,
+        playbackPositionKey,
+        activeRequestHeaders,
+        allSubtitles,
+        forceHlsMime,
+        isLiveMode,
+        isUrlAllowed,
+        isTorrentSource
+    ) {
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         if (!isUrlAllowed || effectivePlayUrl.isBlank()) {
@@ -580,14 +711,38 @@ fun VideoPlayerScreen(
             httpDataSourceFactory.setDefaultRequestProperties(activeRequestHeaders)
             httpDataSourceFactory.setReadTimeoutMs(if (isTorrentSource) 130_000 else 25_000)
 
-            val savedPos = if (isLiveMode || skipInitialResume) {
-                0L
-            } else if (resumeApplied) {
-                exoPlayer.currentPosition.coerceAtLeast(0L)
-            } else if (movieId.isNotBlank()) {
-                historyViewModel.resumePositionMillis(movieId, itemType)
+            var midPlaybackSeekMs = 0L
+            var shouldAwaitResumePrompt = false
+            if (isLiveMode) {
+                pendingResumePositionMs = null
+                resumeDecisionResolved = true
+            } else if (resumeDecisionResolved) {
+                midPlaybackSeekMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            } else if (pendingResumePositionMs != null) {
+                shouldAwaitResumePrompt = true
             } else {
-                0L
+                val storedMs = withContext(Dispatchers.IO) {
+                    PlaybackPositionStore.getPositionMs(context, playbackPositionKey)
+                }
+                val savedPos = if (storedMs >= PlaybackPositionStore.MIN_RESUME_POSITION_MS) {
+                    storedMs
+                } else if (movieId.isNotBlank()) {
+                    historyViewModel.resumePositionMillisForEpisode(
+                        itemId = movieId,
+                        itemType = itemType,
+                        seasonNumber = currentSeasonNumber,
+                        episodeNumber = currentEpisodeNumber,
+                        episodeLabel = currentEpisodeLabel
+                    ).takeIf { it >= PlaybackPositionStore.MIN_RESUME_POSITION_MS } ?: 0L
+                } else {
+                    0L
+                }
+                if (savedPos >= PlaybackPositionStore.MIN_RESUME_POSITION_MS) {
+                    pendingResumePositionMs = savedPos
+                    shouldAwaitResumePrompt = true
+                } else {
+                    resumeDecisionResolved = true
+                }
             }
 
             val subtitleConfigs = allSubtitles.mapNotNull { sub ->
@@ -632,11 +787,10 @@ fun VideoPlayerScreen(
 
             exoPlayer.setMediaItem(mediaItemBuilder.build())
             exoPlayer.prepare()
-            if (savedPos > 0L && !isLiveMode) {
-                exoPlayer.seekTo(savedPos)
+            if (midPlaybackSeekMs > 0L && !isLiveMode) {
+                exoPlayer.seekTo(midPlaybackSeekMs)
             }
-            resumeApplied = true
-            exoPlayer.playWhenReady = true
+            exoPlayer.playWhenReady = !shouldAwaitResumePrompt
         } catch (_: Exception) {
             playbackError = strings.playerErrorTitle
         }
@@ -649,23 +803,31 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(player, movieId, activeStreamUrl, isLiveMode, currentTitle, currentEpisodeLabel) {
+    LaunchedEffect(player, playbackPositionKey, movieId, activeStreamUrl, isLiveMode, currentTitle, currentEpisodeLabel) {
         val activePlayer = player ?: return@LaunchedEffect
         while (true) {
             currentPosition = activePlayer.currentPosition.coerceAtLeast(0L)
             duration = activePlayer.duration.coerceAtLeast(0L)
-            if (!isLiveMode && activePlayer.isPlaying && movieId.isNotBlank() && activeStreamUrl.isNotBlank()) {
-                historyViewModel.saveProgress(
-                    movieId,
-                    currentTitle,
-                    activeStreamUrl,
-                    currentPosition,
-                    duration,
-                    currentPosterUrl,
-                    itemType,
-                    currentBackdropUrl,
-                    currentEpisodeLabel
+            if (!isLiveMode && pendingResumePositionMs == null && activePlayer.isPlaying) {
+                PlaybackPositionStore.savePosition(
+                    context = context,
+                    key = playbackPositionKey,
+                    positionMs = currentPosition,
+                    durationMs = duration
                 )
+                if (movieId.isNotBlank() && activeStreamUrl.isNotBlank()) {
+                    historyViewModel.saveProgress(
+                        movieId,
+                        currentTitle,
+                        activeStreamUrl,
+                        currentPosition,
+                        duration,
+                        currentPosterUrl,
+                        itemType,
+                        currentBackdropUrl,
+                        currentEpisodeLabel
+                    )
+                }
             }
             delay(5_000L)
         }
@@ -834,6 +996,68 @@ fun VideoPlayerScreen(
         )
     }
 
+    val activeResumePromptMs = pendingResumePositionMs
+    if (activeResumePromptMs != null &&
+        !isLiveMode &&
+        isUrlAllowed &&
+        !isPreparingTorrent &&
+        torrentPrepareError == null &&
+        playbackError == null
+    ) {
+        val formattedResumeTime = remember(activeResumePromptMs) {
+            PlaybackPositionStore.formatTimestamp(activeResumePromptMs)
+        }
+        AlertDialog(
+            onDismissRequest = {
+                pendingResumePositionMs = null
+                resumeDecisionResolved = true
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+            },
+            modifier = Modifier.testTag("player_resume_dialog"),
+            containerColor = BackgroundSecondary,
+            title = {
+                Text(
+                    text = strings.formatPlayerResumeQuestion(formattedResumeTime),
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingResumePositionMs = null
+                        resumeDecisionResolved = true
+                        exoPlayer.seekTo(activeResumePromptMs)
+                        currentPosition = activeResumePromptMs
+                        exoPlayer.playWhenReady = true
+                        exoPlayer.play()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
+                    modifier = Modifier.testTag("player_resume_confirm_button")
+                ) {
+                    Text(strings.playerResumeConfirmButton, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingResumePositionMs = null
+                        resumeDecisionResolved = true
+                        PlaybackPositionStore.clearPosition(context, playbackPositionKey)
+                        exoPlayer.seekTo(0L)
+                        currentPosition = 0L
+                        exoPlayer.playWhenReady = true
+                        exoPlayer.play()
+                    },
+                    modifier = Modifier.testTag("player_resume_restart_button")
+                ) {
+                    Text(strings.playerStartOverButton, color = TextPrimary)
+                }
+            }
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -878,6 +1102,7 @@ fun VideoPlayerScreen(
         PlayerGestureCaptureSurface(
             gestureState = gestureState,
             enabled = !isScreenLocked &&
+                pendingResumePositionMs == null &&
                 !showEpisodesDrawer &&
                 !showChannelsDrawer &&
                 !showSubtitleDialog &&
@@ -929,26 +1154,7 @@ fun VideoPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = {
-                        if (!isLiveMode && player != null && movieId.isNotBlank() && activeStreamUrl.isNotBlank()) {
-                            historyViewModel.saveProgress(
-                                movieId,
-                                currentTitle,
-                                activeStreamUrl,
-                                player.currentPosition,
-                                player.duration,
-                                currentPosterUrl,
-                                itemType,
-                                currentBackdropUrl,
-                                currentEpisodeLabel
-                            )
-                        }
-                        if (isTorrentSource) {
-                            TorrentStreamer.stop()
-                            runCatching { context.stopService(Intent(context, TorrentService::class.java)) }
-                        }
-                        onBackClick()
-                    },
+                    onClick = exitPlayerSafely,
                     modifier = Modifier.testTag("player_back_button")
                 ) {
                     Icon(directionalBackIcon(), contentDescription = strings.back, tint = Color.White)
@@ -1438,9 +1644,31 @@ fun VideoPlayerScreen(
             onSelectSeason = playerViewModel::selectSeason,
             onSelectEpisode = { episode ->
                 playerViewModel.switchToEpisode(episode) { switched ->
+                    val posMs = exoPlayer.currentPosition
+                    val durMs = exoPlayer.duration
+                    if (!isLiveMode && pendingResumePositionMs == null) {
+                        PlaybackPositionStore.savePosition(
+                            context = context,
+                            key = playbackPositionKey,
+                            positionMs = posMs,
+                            durationMs = durMs
+                        )
+                        if (movieId.isNotBlank() && activeStreamUrl.isNotBlank()) {
+                            historyViewModel.saveProgress(
+                                movieId,
+                                currentTitle,
+                                activeStreamUrl,
+                                posMs,
+                                durMs,
+                                currentPosterUrl,
+                                itemType,
+                                currentBackdropUrl,
+                                currentEpisodeLabel
+                            )
+                        }
+                    }
                     exoPlayer.stop()
                     exoPlayer.clearMediaItems()
-                    skipInitialResume = true
                     hasRenderedFirstFrame = false
                     playbackError = null
                     currentVideoUrl = switched.streamUrl
@@ -1475,7 +1703,6 @@ fun VideoPlayerScreen(
                 playerViewModel.switchToChannel(channel) { switched ->
                     exoPlayer.stop()
                     exoPlayer.clearMediaItems()
-                    skipInitialResume = true
                     hasRenderedFirstFrame = false
                     playbackError = null
                     currentVideoUrl = switched.streamUrl

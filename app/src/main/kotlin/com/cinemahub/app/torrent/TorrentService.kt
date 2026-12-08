@@ -73,7 +73,7 @@ class TorrentService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "cinemahub_torrent_stream_channel"
+        private const val CHANNEL_ID = "cinestream_torrent_stream_channel"
         private const val NOTIFICATION_ID = 8090
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,10 +72,12 @@ fun MovieSection(
     onMovieClick: (Movie) -> Unit = {},
     onFavoriteClick: (Movie) -> Unit = {},
     onViewAllClick: (() -> Unit)? = null,
-    isItemClickable: Boolean = true
+    isItemClickable: Boolean = true,
+    actionLabel: String? = null
 ) {
     if (movies.isEmpty()) return
     val strings = LocalAppStrings.current
+    val resolvedActionLabel = actionLabel ?: strings.watchMore
 
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (onViewAllClick != null) {
@@ -88,9 +91,12 @@ fun MovieSection(
                 Box(modifier = Modifier.weight(1f)) {
                     SectionHeader(title = title)
                 }
-                TextButton(onClick = onViewAllClick) {
+                TextButton(
+                    onClick = onViewAllClick,
+                    modifier = Modifier.testTag("section_watch_more_$title")
+                ) {
                     Text(
-                        text = strings.viewAll,
+                        text = resolvedActionLabel,
                         color = AccentGold,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold

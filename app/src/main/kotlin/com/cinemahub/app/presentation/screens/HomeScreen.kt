@@ -1,5 +1,6 @@
 package com.cinemahub.app.presentation.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -89,16 +90,27 @@ import com.cinemahub.app.ui.theme.TextSecondary
 private val homeCategories = listOf(
     "all",
     "channels",
-    "movies",
-    "series",
+    "trending",
+    "foreign_movies",
+    "arabic_movies",
+    "foreign_series",
+    "arabic_series",
     "anime",
+    "other"
+)
+
+private val otherSubCategories = listOf(
     "action",
     "drama",
     "comedy",
     "thriller",
     "horror",
     "scifi",
-    "adventure"
+    "adventure",
+    "crime",
+    "romance",
+    "documentary",
+    "family"
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -112,8 +124,11 @@ fun HomeScreen(
     onContinueWatching: (WatchHistory) -> Unit = {},
     onPlayLiveChannel: (LiveChannel, AddonStream, List<AddonStream>) -> Unit = { _, _, _ -> },
     onOpenAddonsManager: () -> Unit = {},
+    onOpenTrending: () -> Unit = {},
     onOpenMovies: () -> Unit = {},
+    onOpenArabicMovies: () -> Unit = {},
     onOpenSeries: () -> Unit = {},
+    onOpenArabicSeries: () -> Unit = {},
     onOpenAnime: () -> Unit = {},
     onOpenLiveTv: () -> Unit = {},
     onOpenCategory: (String) -> Unit = {},
@@ -122,8 +137,10 @@ fun HomeScreen(
     val heroMovies by viewModel.heroMovies.collectAsState()
     val trendingMovies by viewModel.trendingMovies.collectAsState()
     val popularMovies by viewModel.popularMovies.collectAsState()
+    val arabicMovies by viewModel.arabicMovies.collectAsState()
     val latestSeries by viewModel.latestSeries.collectAsState()
     val popularSeries by viewModel.popularSeries.collectAsState()
+    val arabicSeries by viewModel.arabicSeries.collectAsState()
     val topRated by viewModel.topRated.collectAsState()
     val anime by viewModel.anime.collectAsState()
     val watchHistory by watchHistoryViewModel.watchHistory.collectAsState()
@@ -149,6 +166,7 @@ fun HomeScreen(
     val strings = LocalAppStrings.current
     val listState = rememberLazyListState()
     var showFilterSheet by remember { mutableStateOf(false) }
+    var showOtherCategoriesSheet by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -299,8 +317,93 @@ fun HomeScreen(
         }
     }
 
+    if (showOtherCategoriesSheet) {
+        val otherSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showOtherCategoriesSheet = false },
+            sheetState = otherSheetState,
+            containerColor = BackgroundSecondary,
+            contentColor = TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = strings.otherCategoriesSheetTitle,
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.height(14.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    otherSubCategories.forEach { genreKey ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                showOtherCategoriesSheet = false
+                                onOpenCategory(genreKey)
+                            },
+                            label = {
+                                Text(
+                                    text = strings.categoryLabel(genreKey),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = BackgroundTertiary,
+                                labelColor = TextPrimary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                borderColor = GlassBorder
+                            ),
+                            modifier = Modifier.testTag("other_genre_chip_$genreKey")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = {
+                        showOtherCategoriesSheet = false
+                        onOpenCategory("other")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("other_browse_all_button"),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
+                ) {
+                    Text(
+                        text = strings.otherCategoriesBrowseAll,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
     val hasActiveFilter = selectedTypeFilter != HomeTypeFilter.ALL ||
         selectedSortOption != HomeSortOption.MOST_POPULAR
+
+    BackHandler(
+        enabled = showFilterSheet || showOtherCategoriesSheet || selectedCategory != "all" || hasActiveFilter
+    ) {
+        when {
+            showFilterSheet -> showFilterSheet = false
+            showOtherCategoriesSheet -> showOtherCategoriesSheet = false
+            hasActiveFilter -> viewModel.resetFilters()
+            selectedCategory != "all" -> viewModel.selectCategory("all")
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -359,10 +462,14 @@ fun HomeScreen(
                                 onClick = {
                                     when (category) {
                                         "all" -> viewModel.selectCategory("all")
-                                        "movies" -> onOpenMovies()
-                                        "series" -> onOpenSeries()
-                                        "anime" -> onOpenAnime()
                                         "channels" -> onOpenLiveTv()
+                                        "trending" -> onOpenTrending()
+                                        "foreign_movies" -> onOpenMovies()
+                                        "arabic_movies" -> onOpenArabicMovies()
+                                        "foreign_series" -> onOpenSeries()
+                                        "arabic_series" -> onOpenArabicSeries()
+                                        "anime" -> onOpenAnime()
+                                        "other" -> showOtherCategoriesSheet = true
                                         else -> onOpenCategory(category)
                                     }
                                 },
@@ -469,23 +576,14 @@ fun HomeScreen(
                                         color = TextSecondary,
                                         fontSize = 13.sp
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Button(
-                                            onClick = { viewModel.refreshMovies() },
-                                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
-                                            shape = RoundedCornerShape(50)
-                                        ) {
-                                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.size(6.dp))
-                                            Text(strings.retry, color = Color.White, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = onOpenAddonsManager,
-                                            shape = RoundedCornerShape(50),
-                                            border = BorderStroke(1.dp, GlassBorder)
-                                        ) {
-                                            Text(strings.manageAddonsLabel, color = TextPrimary)
-                                        }
+                                    Button(
+                                        onClick = { viewModel.refreshMovies() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed),
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(strings.retry, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -514,11 +612,12 @@ fun HomeScreen(
                         }
                     }
 
-                    // 5. Catalog Sections (respecting category, type, and sort filters, capped at 16 per horizontal row)
+                    // 5. Catalog Sections (capped at 16 per horizontal row, with 'شاهد المزيد' / 'See More')
                     if (trendingMovies.isNotEmpty()) {
                         item(key = "section_trending_movies", contentType = "movie_section") {
                             val title = when (displayedCategory) {
-                                "movies", "أفلام" -> if (strings.isRtl) "أفلام رائجة هذا الأسبوع" else "Trending Movies This Week"
+                                "movies", "foreign_movies", "أفلام", "أفلام أجنبية" ->
+                                    if (strings.isRtl) "أفلام رائجة هذا الأسبوع" else "Trending Movies This Week"
                                 "all", "الكل" -> strings.sectionTrendingMovies
                                 else -> if (strings.isRtl) "أفلام ${strings.categoryLabel(displayedCategory)}" else "${strings.categoryLabel(displayedCategory)} Movies"
                             }
@@ -529,7 +628,7 @@ fun HomeScreen(
                                 favoriteKeys = favoriteKeys,
                                 onMovieClick = onMovieClick,
                                 onFavoriteClick = viewModel::toggleFavorite,
-                                onViewAllClick = onOpenMovies
+                                onViewAllClick = onOpenTrending
                             )
                         }
                     }
@@ -538,7 +637,7 @@ fun HomeScreen(
                         item(key = "section_popular_movies", contentType = "movie_section") {
                             val rowMovies = remember(popularMovies) { popularMovies.take(16) }
                             MovieSection(
-                                title = strings.sectionPopularMovies,
+                                title = strings.sectionForeignMovies,
                                 movies = rowMovies,
                                 favoriteKeys = favoriteKeys,
                                 onMovieClick = onMovieClick,
@@ -548,10 +647,25 @@ fun HomeScreen(
                         }
                     }
 
+                    if (arabicMovies.isNotEmpty()) {
+                        item(key = "section_arabic_movies", contentType = "movie_section") {
+                            val rowMovies = remember(arabicMovies) { arabicMovies.take(16) }
+                            MovieSection(
+                                title = strings.sectionArabicMovies,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenArabicMovies
+                            )
+                        }
+                    }
+
                     if (latestSeries.isNotEmpty()) {
                         item(key = "section_latest_series", contentType = "movie_section") {
                             val title = when (displayedCategory) {
-                                "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات رائجة هذا الأسبوع" else "Trending Series This Week"
+                                "series", "foreign_series", "مسلسلات", "مسلسلات أجنبية" ->
+                                    if (strings.isRtl) "مسلسلات رائجة هذا الأسبوع" else "Trending Series This Week"
                                 "all", "الكل" -> strings.sectionLatestSeries
                                 else -> if (strings.isRtl) "مسلسلات ${strings.categoryLabel(displayedCategory)}" else "${strings.categoryLabel(displayedCategory)} Series"
                             }
@@ -571,7 +685,7 @@ fun HomeScreen(
                         item(key = "section_popular_series", contentType = "movie_section") {
                             val rowMovies = remember(popularSeries) { popularSeries.take(16) }
                             MovieSection(
-                                title = strings.sectionPopularSeries,
+                                title = strings.sectionForeignSeries,
                                 movies = rowMovies,
                                 favoriteKeys = favoriteKeys,
                                 onMovieClick = onMovieClick,
@@ -581,11 +695,27 @@ fun HomeScreen(
                         }
                     }
 
+                    if (arabicSeries.isNotEmpty()) {
+                        item(key = "section_arabic_series", contentType = "movie_section") {
+                            val rowMovies = remember(arabicSeries) { arabicSeries.take(16) }
+                            MovieSection(
+                                title = strings.sectionArabicSeries,
+                                movies = rowMovies,
+                                favoriteKeys = favoriteKeys,
+                                onMovieClick = onMovieClick,
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenArabicSeries
+                            )
+                        }
+                    }
+
                     if (topRated.isNotEmpty()) {
                         item(key = "section_top_rated", contentType = "movie_section") {
                             val title = when (displayedCategory) {
-                                "movies", "أفلام" -> if (strings.isRtl) "أفلام الأعلى تقييماً" else "Top Rated Movies"
-                                "series", "مسلسلات" -> if (strings.isRtl) "مسلسلات الأعلى تقييماً" else "Top Rated Series"
+                                "movies", "foreign_movies", "أفلام", "أفلام أجنبية" ->
+                                    if (strings.isRtl) "أفلام الأعلى تقييماً" else "Top Rated Movies"
+                                "series", "foreign_series", "مسلسلات", "مسلسلات أجنبية" ->
+                                    if (strings.isRtl) "مسلسلات الأعلى تقييماً" else "Top Rated Series"
                                 else -> strings.sectionTopRated
                             }
                             val rowMovies = remember(topRated) { topRated.take(16) }
@@ -594,7 +724,8 @@ fun HomeScreen(
                                 movies = rowMovies,
                                 favoriteKeys = favoriteKeys,
                                 onMovieClick = onMovieClick,
-                                onFavoriteClick = viewModel::toggleFavorite
+                                onFavoriteClick = viewModel::toggleFavorite,
+                                onViewAllClick = onOpenTrending
                             )
                         }
                     }

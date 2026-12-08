@@ -59,11 +59,17 @@ class HomeViewModel @Inject constructor(
     private val _popularMovies = MutableStateFlow<List<Movie>>(emptyList())
     val popularMovies: StateFlow<List<Movie>> = _popularMovies.asStateFlow()
 
+    private val _arabicMovies = MutableStateFlow<List<Movie>>(emptyList())
+    val arabicMovies: StateFlow<List<Movie>> = _arabicMovies.asStateFlow()
+
     private val _latestSeries = MutableStateFlow<List<Movie>>(emptyList())
     val latestSeries: StateFlow<List<Movie>> = _latestSeries.asStateFlow()
 
     private val _popularSeries = MutableStateFlow<List<Movie>>(emptyList())
     val popularSeries: StateFlow<List<Movie>> = _popularSeries.asStateFlow()
+
+    private val _arabicSeries = MutableStateFlow<List<Movie>>(emptyList())
+    val arabicSeries: StateFlow<List<Movie>> = _arabicSeries.asStateFlow()
 
     private val _topRated = MutableStateFlow<List<Movie>>(emptyList())
     val topRated: StateFlow<List<Movie>> = _topRated.asStateFlow()
@@ -144,8 +150,10 @@ class HomeViewModel @Inject constructor(
                 _heroMovies.value = _heroMovies.value.filterNot { it.sourceAddonUrl in keys }
                 _trendingMovies.value = _trendingMovies.value.filterNot { it.sourceAddonUrl in keys }
                 _popularMovies.value = _popularMovies.value.filterNot { it.sourceAddonUrl in keys }
+                _arabicMovies.value = _arabicMovies.value.filterNot { it.sourceAddonUrl in keys }
                 _latestSeries.value = _latestSeries.value.filterNot { it.sourceAddonUrl in keys }
                 _popularSeries.value = _popularSeries.value.filterNot { it.sourceAddonUrl in keys }
+                _arabicSeries.value = _arabicSeries.value.filterNot { it.sourceAddonUrl in keys }
                 _topRated.value = _topRated.value.filterNot { it.sourceAddonUrl in keys }
                 _anime.value = _anime.value.filterNot { it.sourceAddonUrl in keys }
 
@@ -164,9 +172,15 @@ class HomeViewModel @Inject constructor(
     private fun canonicalCategory(category: String): String = when (category.trim().lowercase()) {
         "الكل", "all" -> "all"
         "قنوات", "channels", "live" -> "channels"
+        "الأكثر رواجاً", "الاكثر رواجا", "الاكتر رواجا", "رواجاً", "رواجا", "trending" -> "trending"
         "أفلام", "movies" -> "movies"
+        "أفلام أجنبية", "افلام اجنبية", "foreign_movies" -> "foreign_movies"
+        "أفلام عربية", "افلام عربية", "arabic_movies" -> "arabic_movies"
         "مسلسلات", "series" -> "series"
-        "أنمي", "anime", "animation" -> "anime"
+        "مسلسلات أجنبية", "مسلسلات اجنبية", "foreign_series" -> "foreign_series"
+        "مسلسلات عربية", "arabic_series" -> "arabic_series"
+        "أنمي", "انيمي", "anime", "animation" -> "anime"
+        "أخرى", "اخرى", "other" -> "other"
         "أكشن", "action" -> "action"
         "دراما", "drama" -> "drama"
         "كوميديا", "comedy" -> "comedy"
@@ -174,6 +188,10 @@ class HomeViewModel @Inject constructor(
         "رعب", "horror" -> "horror"
         "خيال علمي", "sci-fi", "scifi", "science fiction" -> "scifi"
         "مغامرة", "adventure" -> "adventure"
+        "جريمة", "crime" -> "crime"
+        "رومانسية", "romance" -> "romance"
+        "وثائقي", "documentary" -> "documentary"
+        "عائلي", "family" -> "family"
         else -> category.trim().lowercase()
     }
 
@@ -193,25 +211,24 @@ class HomeViewModel @Inject constructor(
 
         catalogJob?.cancel()
         catalogJob = viewModelScope.launch {
-            movieRepository.getAllMovies()
-                .onStart {
-                    _isLoading.value = _heroMovies.value.isEmpty()
-                    _errorMessage.value = null
+            _isLoading.value = _heroMovies.value.isEmpty()
+            _errorMessage.value = null
+            try {
+                val res = movieRepository.fetchHomeCatalogStructured()
+                _displayedCategory.value = "all"
+                applyStructuredCatalog(res)
+                _errorMessage.value = if (res.combined.isEmpty()) {
+                    AppStrings.current().homeEmptyTitle
+                } else {
+                    null
                 }
-                .catch { error ->
-                    _isLoading.value = false
-                    _errorMessage.value = error.message ?: AppStrings.current().homeLoadErrorTitle
-                }
-                .collect { items ->
-                    _displayedCategory.value = "all"
-                    updateCatalogLists(items)
-                    _isLoading.value = false
-                    _errorMessage.value = if (items.isEmpty()) {
-                        AppStrings.current().homeEmptyTitle
-                    } else {
-                        null
-                    }
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _errorMessage.value = error.message ?: AppStrings.current().homeLoadErrorTitle
+            } finally {
+                _isLoading.value = false
+            }
         }
     }
 
@@ -224,8 +241,8 @@ class HomeViewModel @Inject constructor(
             return
         }
         when (normalized) {
-            "movies" -> _selectedTypeFilter.value = HomeTypeFilter.MOVIES
-            "series" -> _selectedTypeFilter.value = HomeTypeFilter.SERIES
+            "movies", "foreign_movies", "arabic_movies" -> _selectedTypeFilter.value = HomeTypeFilter.MOVIES
+            "series", "foreign_series", "arabic_series" -> _selectedTypeFilter.value = HomeTypeFilter.SERIES
             "all" -> _selectedTypeFilter.value = HomeTypeFilter.ALL
         }
         loadFilteredCatalog()
@@ -258,8 +275,10 @@ class HomeViewModel @Inject constructor(
             val category = canonicalCategory(_selectedCategory.value)
             val typeFilter = _selectedTypeFilter.value
             val sortOption = _selectedSortOption.value
-            val includeMovies = typeFilter != HomeTypeFilter.SERIES && category != "series"
-            val includeSeries = typeFilter != HomeTypeFilter.MOVIES && category != "movies"
+            val includeMovies = typeFilter != HomeTypeFilter.SERIES &&
+                category != "series" && category != "foreign_series" && category != "arabic_series"
+            val includeSeries = typeFilter != HomeTypeFilter.MOVIES &&
+                category != "movies" && category != "foreign_movies" && category != "arabic_movies"
 
             _isCategoryLoading.value = true
             _errorMessage.value = null
@@ -297,8 +316,10 @@ class HomeViewModel @Inject constructor(
         val nextHero = if (heroPool.isNotEmpty()) heroPool else all.take(6)
         val nextTrendingMovies = res.trendingMovies.take(16)
         val nextPopularMovies = res.popularMovies.take(16)
+        val nextArabicMovies = res.arabicMovies.take(16)
         val nextLatestSeries = res.trendingSeries.take(16)
         val nextPopularSeries = res.popularSeries.take(16)
+        val nextArabicSeries = res.arabicSeries.take(16)
         val nextTopRated = (res.topRatedMovies + res.topRatedSeries)
             .filter { it.rating >= 1.0 && it.rating < 9.95 }
             .sortedByDescending { it.rating }
@@ -309,8 +330,10 @@ class HomeViewModel @Inject constructor(
         _heroMovies.value = nextHero
         _trendingMovies.value = nextTrendingMovies
         _popularMovies.value = nextPopularMovies
+        _arabicMovies.value = nextArabicMovies
         _latestSeries.value = nextLatestSeries
         _popularSeries.value = nextPopularSeries
+        _arabicSeries.value = nextArabicSeries
         _topRated.value = nextTopRated
         _anime.value = nextAnime
     }

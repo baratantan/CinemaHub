@@ -18,30 +18,33 @@ fun SeriesScreen(
 ) {
     val strings = LocalAppStrings.current
     LaunchedEffect(Unit) {
-        viewModel.initialize(mode = "series")
+        viewModel.initialize(mode = "foreign_series")
     }
 
     val items by viewModel.items.collectAsState()
     val favoriteKeys by viewModel.favoriteKeys.collectAsState()
     val sortOption by viewModel.sortOption.collectAsState()
+    val selectedGenre by viewModel.selectedGenre.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isLoadingMore by viewModel.isLoadingMore.collectAsState()
     val hasMore by viewModel.hasMore.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
 
     MediaGridScreenContent(
-        title = strings.seriesScreenTitle,
-        subtitle = strings.seriesSubtitle,
+        title = strings.foreignSeriesScreenTitle,
+        subtitle = strings.foreignSeriesSubtitle,
         items = items,
         favoriteKeys = favoriteKeys,
         selectedSort = sortOption,
         showTypeFilter = false,
+        selectedCategory = selectedGenre,
         isLoading = isLoading,
         isLoadingMore = isLoadingMore,
         hasMore = hasMore,
         errorMessage = errorMessage,
         onBackClick = onBackClick,
         onSelectSort = viewModel::setSortOption,
+        onSelectCategory = viewModel::setGenreFilter,
         onMovieClick = onMovieClick,
         onFavoriteClick = viewModel::toggleFavorite,
         onLoadMore = viewModel::loadNextPage,

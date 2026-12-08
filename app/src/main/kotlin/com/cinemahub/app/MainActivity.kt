@@ -27,6 +27,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.presentation.navigation.CinemaHubApp
 import com.cinemahub.app.presentation.screens.CinemaHubSplashScreen
+import com.cinemahub.app.security.AppIntegrityGuard
 import com.cinemahub.app.ui.localization.AppLanguage
 import com.cinemahub.app.ui.localization.CinemaHubLocalizedRoot
 import com.cinemahub.app.ui.theme.CinemaHubTheme
@@ -74,6 +75,10 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (AppIntegrityGuard.evaluate(this).shouldBlockExecution) {
+            finishAffinity()
+            return
+        }
         setContent {
             val languageCode by CinemaHubPreferences.observeAppLanguage(this)
                 .collectAsState(initial = CinemaHubPreferences.cachedLanguageCode)
