@@ -76,6 +76,9 @@ class MainActivity : ComponentActivity(), PipHost {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.decorView.isForceDarkAllowed = false
+        }
         if (AppIntegrityGuard.evaluate(this).shouldBlockExecution) {
             finishAffinity()
             return

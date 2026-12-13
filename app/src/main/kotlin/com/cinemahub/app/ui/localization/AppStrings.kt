@@ -532,9 +532,9 @@ sealed class AppStrings {
 
     fun formatAddonsSummary(enabledCount: Int, streamCount: Int): String =
         if (isRtl) {
-            "$enabledCount إضافات مفعّلة ($streamCount للبث) • محفوظة في Room"
+            "$enabledCount إضافات مفعّلة ($streamCount للبث) • محفوظة محلياً"
         } else {
-            "$enabledCount enabled add-ons ($streamCount for streaming) • Saved in Room"
+            "$enabledCount enabled add-ons ($streamCount for streaming) • Saved locally"
         }
 
     fun formatAddonsHeaderSummary(totalCount: Int, enabledCount: Int): String =
@@ -690,6 +690,28 @@ sealed class AppStrings {
 
     val allAddonsChipLabel: String
         get() = if (isRtl) "كل الإضافات" else "All Add-ons"
+
+    val liveAllCategoriesLabel: String
+        get() = if (isRtl) "كل الباقات" else "All Categories"
+
+    val liveQuickPlayLabel: String
+        get() = if (isRtl) "تشغيل مباشر" else "Quick Play"
+
+    val liveNoFavoritesTitle: String
+        get() = if (isRtl) "لا توجد قنوات مفضلة محفوظة" else "No favorite channels saved"
+
+    val liveNoFavoritesSubtitle: String
+        get() = if (isRtl) {
+            "اضغط على أيقونة القلب في بطاقة أي قناة لإضافتها إلى المفضلة للوصول السريع."
+        } else {
+            "Tap the heart icon on any channel card to save it to favorites for quick access."
+        }
+
+    fun formatLiveFilteredCount(shown: Int, total: Int): String =
+        if (isRtl) "عرض $shown من $total قناة" else "Showing $shown of $total channels"
+
+    fun formatFavoritesCountLabel(count: Int): String =
+        if (count > 0) "${favorites} ($count)" else favorites
 
     val copyMagnetLabel: String
         get() = if (isRtl) "نسخ Magnet" else "Copy Magnet"
@@ -870,6 +892,253 @@ sealed class AppStrings {
 
     val playerDvrDeleteLabel: String
         get() = if (isRtl) "حذف" else "Delete"
+
+    // Settings Summary & Streaming Server Diagnostics
+    fun formatSettingsSummaryAddons(count: Int): String =
+        if (isRtl) "$count إضافات مفعّلة" else "$count add-ons active"
+
+    val settingsFamilyBadgeOn: String
+        get() = if (isRtl) "الوضع العائلي مفعّل" else "Family Mode On"
+
+    val settingsFamilyBadgeOff: String
+        get() = if (isRtl) "الوضع العائلي متوقف" else "Family Mode Off"
+
+    val settingsServerBadgeConnected: String
+        get() = if (isRtl) "خادم محلي مضبوط" else "Server Configured"
+
+    val settingsServerBadgeUnset: String
+        get() = if (isRtl) "بدون خادم محلي" else "No Local Server"
+
+    val settingsUseDefaultServerButton: String
+        get() = if (isRtl) "استخدام الافتراضي" else "Use Default"
+
+    val settingsClearServerDesc: String
+        get() = if (isRtl) "مسح عنوان الخادم" else "Clear server URL"
+
+    val settingsTestConnectionButton: String
+        get() = if (isRtl) "اختبار الاتصال" else "Test Connection"
+
+    val settingsTestingConnection: String
+        get() = if (isRtl) "جارٍ الفحص..." else "Testing..."
+
+    val settingsConnectionInvalidUrl: String
+        get() = if (isRtl) {
+            "أدخل رابطاً صالحاً يبدأ بـ http:// أو https://"
+        } else {
+            "Enter a valid URL starting with http:// or https://"
+        }
+
+    fun formatServerConnectionSuccess(httpCode: Int): String =
+        if (isRtl) "الخادم مستجيب (HTTP $httpCode)" else "Server reachable (HTTP $httpCode)"
+
+    fun formatServerConnectionFailed(detail: String): String =
+        if (isRtl) "تعذر الاتصال بالخادم ($detail)" else "Server unreachable ($detail)"
+
+    // Settings Playback & Subtitles Hub (Feature 1)
+    val settingsPlaybackSection: String
+        get() = if (isRtl) "التشغيل والترجمة" else "Playback & Subtitles"
+
+    val settingsSubtitlesStyleTitle: String
+        get() = if (isRtl) "مظهر الترجمة المباشر" else "Subtitle Appearance"
+
+    val settingsSubtitlesStyleDesc: String
+        get() = if (isRtl) "الحجم واللون والخلفية مع معاينة فورية" else "Size, color, and background with live preview"
+
+    val settingsAudioLangTitle: String
+        get() = if (isRtl) "لغة الصوت المفضلة" else "Preferred Audio Language"
+
+    val settingsSubLangTitle: String
+        get() = if (isRtl) "لغة الترجمة المفضلة" else "Preferred Subtitle Language"
+
+    val settingsPrefLangAuto: String
+        get() = if (isRtl) "تلقائي" else "Auto"
+
+    val settingsPrefLangArabic: String
+        get() = if (isRtl) "العربية" else "Arabic"
+
+    val settingsPrefLangEnglish: String
+        get() = if (isRtl) "الإنجليزية" else "English"
+
+    val settingsPrefSubOff: String
+        get() = if (isRtl) "إيقاف" else "Off"
+
+    val settingsSeekStepTitle: String
+        get() = if (isRtl) "مقدار التقديم والترجيع" else "Fast Seek Step"
+
+    fun formatSeekSecondsOption(seconds: Int): String =
+        if (isRtl) "$seconds ث" else "${seconds}s"
+
+    val settingsDefaultAspectTitle: String
+        get() = if (isRtl) "أبعاد العرض الافتراضية" else "Default Aspect Ratio"
+
+    val settingsAutoNextEpisodeTitle: String
+        get() = if (isRtl) "تشغيل الحلقة التالية تلقائياً" else "Auto-play Next Episode"
+
+    val settingsAutoNextEpisodeDesc: String
+        get() = if (isRtl) "العد التنازلي للانتقال للحلقة التالية عند الانتهاء" else "Show countdown and auto-advance at episode end"
+
+    val settingsShowSkipIntroTitle: String
+        get() = if (isRtl) "زر تخطي المقدمة" else "Skip Intro Button"
+
+    val settingsShowSkipIntroDesc: String
+        get() = if (isRtl) "إظهار زر تخطي المقدمة في بداية الحلقات" else "Display quick skip intro button during episode openings"
+
+    // Settings Parental Controls (Feature 2)
+    val settingsParentalSection: String
+        get() = if (isRtl) "الرقابة الأبوية والأمان" else "Parental Controls"
+
+    val settingsFamilyModeTitle: String
+        get() = if (isRtl) "الوضع العائلي" else "Family Mode"
+
+    val settingsFamilyModeDesc: String
+        get() = if (isRtl) {
+            "إخفاء محتوى البالغين من TMDB وتطبيق تصنيف عائلي (PG-13)"
+        } else {
+            "Hide adult TMDB entries and enforce PG-13 family filtering"
+        }
+
+    val settingsPinProtectTitle: String
+        get() = if (isRtl) "قفل برمز PIN (4 أرقام)" else "4-Digit PIN Lock"
+
+    val settingsPinProtectActiveDesc: String
+        get() = if (isRtl) {
+            "مفعّل • مطلوب لإيقاف الوضع العائلي أو تعديل الرمز"
+        } else {
+            "Enabled • Required to turn off Family Mode or edit PIN"
+        }
+
+    val settingsPinProtectUnsetDesc: String
+        get() = if (isRtl) {
+            "اختياري • أنشئ رمز PIN لحماية إعدادات العائلة"
+        } else {
+            "Optional • Create a PIN to lock Family Mode settings"
+        }
+
+    val settingsSetPinButton: String
+        get() = if (isRtl) "تعيين رمز" else "Set PIN"
+
+    val settingsChangePinButton: String
+        get() = if (isRtl) "تغيير الرمز" else "Change PIN"
+
+    val settingsRemovePinButton: String
+        get() = if (isRtl) "إزالة الرمز" else "Remove PIN"
+
+    val pinDialogSetTitle: String
+        get() = if (isRtl) "تعيين رمز PIN العائلي" else "Set Family PIN"
+
+    val pinDialogChangeTitle: String
+        get() = if (isRtl) "تغيير رمز PIN" else "Change Family PIN"
+
+    val pinDialogVerifyDisableTitle: String
+        get() = if (isRtl) "أدخل رمز PIN لإيقاف الوضع العائلي" else "Enter PIN to Disable Family Mode"
+
+    val pinDialogVerifyChangeTitle: String
+        get() = if (isRtl) "أدخل رمز PIN الحالي" else "Enter Current PIN"
+
+    val pinDialogVerifyRemoveTitle: String
+        get() = if (isRtl) "أدخل رمز PIN لإزالة القفل" else "Enter PIN to Remove Lock"
+
+    val pinDialogInputLabel: String
+        get() = if (isRtl) "رمز من 4 أرقام" else "4-digit PIN"
+
+    val pinDialogConfirmLabel: String
+        get() = if (isRtl) "تأكيد الرمز" else "Confirm PIN"
+
+    val pinDialogErrorLength: String
+        get() = if (isRtl) "يجب أن يتكون الرمز من 4 أرقام" else "PIN must be 4 digits"
+
+    val pinDialogErrorMismatch: String
+        get() = if (isRtl) "الرمزان غير متطابقين" else "PINs do not match"
+
+    val pinDialogErrorIncorrect: String
+        get() = if (isRtl) "رمز PIN غير صحيح" else "Incorrect PIN"
+
+    val pinSavedMessage: String
+        get() = if (isRtl) "تم حفظ رمز PIN" else "PIN saved"
+
+    val pinRemovedMessage: String
+        get() = if (isRtl) "تمت إزالة رمز PIN" else "PIN removed"
+
+    // Settings Storage, Cache & DVR Manager (Feature 4)
+    val settingsStorageSection: String
+        get() = if (isRtl) "التخزين والبيانات والتسجيلات" else "Storage, Cache & DVR"
+
+    val settingsCacheTitle: String
+        get() = if (isRtl) "ذاكرة الصور والتخزين المؤقت" else "App & Image Cache"
+
+    val settingsClearCacheButton: String
+        get() = if (isRtl) "مسح المؤقت" else "Clear Cache"
+
+    val settingsCacheClearedToast: String
+        get() = if (isRtl) "تم مسح ذاكرة التخزين المؤقت والصور" else "Cache cleared"
+
+    val settingsHistoryTitle: String
+        get() = if (isRtl) "سجل المشاهدة ومواضع الاستئناف" else "Watch History & Resume Points"
+
+    fun formatHistorySummary(historyCount: Int, resumeCount: Int): String =
+        if (isRtl) {
+            "$historyCount عمل في السجل • $resumeCount موضع استئناف"
+        } else {
+            "$historyCount history item(s) • $resumeCount resume point(s)"
+        }
+
+    val settingsClearHistoryButton: String
+        get() = if (isRtl) "مسح السجل" else "Clear History"
+
+    val settingsClearHistoryConfirmTitle: String
+        get() = if (isRtl) "مسح سجل المشاهدة؟" else "Clear Watch History?"
+
+    val settingsClearHistoryConfirmBody: String
+        get() = if (isRtl) {
+            "سيتم حذف سجل المشاهدة وجميع مواضع الاستئناف المحفوظة نهائياً من الجهاز."
+        } else {
+            "This will permanently remove your watch history and all saved resume points on this device."
+        }
+
+    val settingsHistoryClearedToast: String
+        get() = if (isRtl) "تم مسح سجل المشاهدة ومواضع الاستئناف" else "Watch history and resume points cleared"
+
+    val settingsDvrTitle: String
+        get() = if (isRtl) "تسجيلات البث المباشر (DVR)" else "Live TV DVR Recordings"
+
+    fun formatDvrSummary(count: Int, formattedSize: String): String =
+        if (isRtl) "$count تسجيل محفوظ • $formattedSize" else "$count recording(s) • $formattedSize"
+
+    val settingsManageDvrButton: String
+        get() = if (isRtl) "إدارة" else "Manage"
+
+    val settingsClearAllDvrButton: String
+        get() = if (isRtl) "حذف الكل" else "Delete All"
+
+    val settingsClearAllDvrConfirmTitle: String
+        get() = if (isRtl) "حذف جميع تسجيلات DVR؟" else "Delete All DVR Recordings?"
+
+    val settingsClearAllDvrConfirmBody: String
+        get() = if (isRtl) {
+            "سيتم حذف جميع تسجيلات البث المحفوظة نهائياً من مساحة التخزين."
+        } else {
+            "All saved DVR recordings will be permanently deleted from storage."
+        }
+
+    val settingsDvrDeletedToast: String
+        get() = if (isRtl) "تم حذف التسجيل" else "Recording deleted"
+
+    // Settings About (Feature 5)
+    val settingsAboutSection: String
+        get() = if (isRtl) "حول التطبيق" else "About"
+
+    val settingsAppVersionTitle: String
+        get() = if (isRtl) "إصدار CineStream" else "CineStream Version"
+
+    val settingsAppTagline: String
+        get() = if (isRtl) {
+            "منصة بث متكاملة مدعومة بكتالوج TMDB وإضافات Stremio"
+        } else {
+            "Complete streaming experience powered by TMDB & Stremio add-ons"
+        }
+
+    val tmdbAttributionDisclaimer: String
+        get() = "This product uses the TMDB API but is not endorsed or certified by TMDB."
 
     companion object {
         fun forLanguage(language: AppLanguage): AppStrings =

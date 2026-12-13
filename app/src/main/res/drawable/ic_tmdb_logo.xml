@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="220dp"
+    android:height="28dp"
+    android:viewportWidth="220"
+    android:viewportHeight="28">
+
+    <!-- Official TMDB Primary Short lockup: TMDB + capsule bar (#90CEA1 -> #01B4E4) -->
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M4,4 H24 V8.5 H16.25 V24 H11.75 V8.5 H4 Z M28,24 V4 H33 L40,14.5 L47,4 H52 V24 H47.5 V11.5 L40,21.5 L32.5,11.5 V24 Z M58,4 H68 A10,10 0 0 1 68,24 H58 Z M62.5,8.5 V19.5 H68 A5.5,5.5 0 0 0 68,8.5 Z M84,4 H95 A5,5 0 0 1 95,14 H95.5 A5,5 0 0 1 95.5,24 H84 Z M88.5,7.5 V11.5 H94.2 A2,2 0 0 0 94.2,7.5 Z M88.5,15.5 V20 H94.7 A2.25,2.25 0 0 0 94.7,15.5 Z M122,4 H206 A10,10 0 0 1 206,24 H122 A10,10 0 0 1 122,4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="216"
+                android:endY="14"
+                android:startX="4"
+                android:startY="14"
+                android:type="linear">
+                <item
+                    android:color="#FF90CEA1"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF01B4E4"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

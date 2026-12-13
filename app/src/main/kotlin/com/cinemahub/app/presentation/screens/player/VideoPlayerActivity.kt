@@ -54,6 +54,9 @@ class VideoPlayerActivity : ComponentActivity(), PipHost {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.decorView.isForceDarkAllowed = false
+        }
         val videoUrl = intent.getStringExtra("video_url") ?: ""
         val movieTitle = intent.getStringExtra("movie_title") ?: ""
 

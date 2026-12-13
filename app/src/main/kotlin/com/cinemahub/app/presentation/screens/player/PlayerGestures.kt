@@ -108,7 +108,8 @@ sealed interface GestureHudState {
 data class DoubleTapSeekFeedback(
     val isForward: Boolean,
     val totalSeconds: Int,
-    val pulseId: Int
+    val pulseId: Int,
+    val stepSeconds: Int = 10
 )
 
 class PlayerGestureState internal constructor(
@@ -196,7 +197,8 @@ fun PlayerGestureCaptureSurface(
     onDoubleTapSeek: (deltaMs: Long) -> Unit,
     onHorizontalSeekCommit: (targetMs: Long) -> Unit,
     onVolumeUnmuteIfNeeded: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    seekStepSeconds: Int = 10
 ) {
     if (!enabled) return
 
@@ -213,6 +215,7 @@ fun PlayerGestureCaptureSurface(
     val latestOnDoubleTapSeek by rememberUpdatedState(onDoubleTapSeek)
     val latestOnSeekCommit by rememberUpdatedState(onHorizontalSeekCommit)
     val latestOnUnmute by rememberUpdatedState(onVolumeUnmuteIfNeeded)
+    val latestSeekStepSeconds by rememberUpdatedState(seekStepSeconds.coerceIn(5, 60))
 
     Box(
         modifier = modifier
@@ -226,18 +229,20 @@ fun PlayerGestureCaptureSurface(
                     onDoubleTap = if (canSeek) {
                         { tapOffset ->
                             val isRightHalf = tapOffset.x >= size.width / 2f
-                            val stepMs = if (isRightHalf) 10_000L else -10_000L
+                            val stepSec = latestSeekStepSeconds
+                            val stepMs = if (isRightHalf) stepSec * 1_000L else -(stepSec * 1_000L)
                             latestOnDoubleTapSeek(stepMs)
                             val prev = gestureState.doubleTapFeedback
                             val accumulated = if (prev != null && prev.isForward == isRightHalf) {
-                                prev.totalSeconds + 10
+                                prev.totalSeconds + stepSec
                             } else {
-                                10
+                                stepSec
                             }
                             gestureState.doubleTapFeedback = DoubleTapSeekFeedback(
                                 isForward = isRightHalf,
                                 totalSeconds = accumulated,
-                                pulseId = (prev?.pulseId ?: 0) + 1
+                                pulseId = (prev?.pulseId ?: 0) + 1,
+                                stepSeconds = stepSec
                             )
                         }
                     } else {
@@ -411,6 +416,7 @@ fun PlayerGestureFeedbackOverlay(
                     isForward = false,
                     seconds = tapFeedback?.totalSeconds ?: 10,
                     pulseId = tapFeedback?.pulseId ?: 0,
+                    stepSeconds = tapFeedback?.stepSeconds ?: 10,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxWidth(0.42f)
@@ -421,6 +427,7 @@ fun PlayerGestureFeedbackOverlay(
                     isForward = true,
                     seconds = tapFeedback?.totalSeconds ?: 10,
                     pulseId = tapFeedback?.pulseId ?: 0,
+                    stepSeconds = tapFeedback?.stepSeconds ?: 10,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxWidth(0.42f)
@@ -481,6 +488,7 @@ private fun DoubleTapSideRipple(
     isForward: Boolean,
     seconds: Int,
     pulseId: Int,
+    stepSeconds: Int,
     modifier: Modifier = Modifier
 ) {
     val rippleScale = remember { Animatable(0.65f) }
@@ -539,8 +547,14 @@ private fun DoubleTapSideRipple(
                     shape = CircleShape,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
                 ) {
+                    val iconVector = when {
+                        stepSeconds == 10 && isForward -> Icons.Filled.Forward10
+                        stepSeconds == 10 && !isForward -> Icons.Filled.Replay10
+                        isForward -> Icons.Filled.FastForward
+                        else -> Icons.Filled.FastRewind
+                    }
                     Icon(
-                        imageVector = if (isForward) Icons.Filled.Forward10 else Icons.Filled.Replay10,
+                        imageVector = iconVector,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier

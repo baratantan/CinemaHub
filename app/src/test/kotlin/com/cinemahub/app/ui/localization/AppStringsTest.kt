@@ -117,5 +117,12 @@ class AppStringsTest {
         assertEquals("Preparing stream", EnglishStrings.torrentPreparingNotificationText)
         assertEquals("تورنت", ArabicStrings.addonsTorrentSourceLabel)
         assertEquals("Torrent", EnglishStrings.addonsTorrentSourceLabel)
+        assertFalse(ArabicStrings.formatAddonsSummary(2, 1).contains("Room"))
+        assertFalse(EnglishStrings.formatAddonsSummary(2, 1).contains("Room"))
+        assertEquals(CinemaHubPreferences.hashPin("2468"), CinemaHubPreferences.hashPin("2468"))
+        assertTrue(CinemaHubPreferences.hashPin("2468") != CinemaHubPreferences.hashPin("1357"))
+        val expectedTmdb = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+        assertEquals(expectedTmdb, ArabicStrings.tmdbAttributionDisclaimer)
+        assertEquals(expectedTmdb, EnglishStrings.tmdbAttributionDisclaimer)
     }
 }

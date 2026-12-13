@@ -154,6 +154,29 @@ class TmdbProxyInterceptorTest {
         assertTrue(error?.message?.contains("Invalid API key") == true)
     }
 
+    @Test
+    fun `family mode enforces include_adult false, PG-13 on discover movie, and strips adult results`() = runBlocking {
+        var requestedUrl = ""
+        val interceptor = TmdbProxyInterceptor(isFamilyModeEnabled = { true })
+        val service = buildService(interceptor) { request ->
+            requestedUrl = request.url.toString()
+            okResponse(
+                request,
+                200,
+                """{"page":1,"results":[{"id":1,"title":"Family Film","adult":false},{"id":2,"title":"Restricted Film","adult":true}],"total_pages":3,"total_results":50}"""
+            )
+        }
+
+        val page = service.discoverMovies()
+
+        assertTrue(requestedUrl.contains("include_adult=false"))
+        assertTrue(requestedUrl.contains("certification_country=US"))
+        assertTrue(requestedUrl.contains("certification.lte=PG-13"))
+        assertEquals(1, page.results.size)
+        assertEquals("Family Film", page.results.first().title)
+        assertEquals(3, page.total_pages)
+    }
+
     private fun buildService(
         interceptor: TmdbProxyInterceptor = TmdbProxyInterceptor(),
         responder: (Request) -> Response

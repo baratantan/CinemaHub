@@ -1,50 +1,87 @@
 package com.cinemahub.app.presentation.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.cinemahub.app.data.preferences.AppSettings
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
+import com.cinemahub.app.data.preferences.ParentalPrefs
+import com.cinemahub.app.data.preferences.PlaybackPrefs
+import com.cinemahub.app.presentation.components.ParentalPinDialog
+import com.cinemahub.app.presentation.components.ParentalPinDialogMode
+import com.cinemahub.app.presentation.components.SettingsAboutSection
+import com.cinemahub.app.presentation.components.SettingsConfirmDialog
+import com.cinemahub.app.presentation.components.SettingsDivider
+import com.cinemahub.app.presentation.components.SettingsDvrManagerDialog
+import com.cinemahub.app.presentation.components.SettingsGlassCard
+import com.cinemahub.app.presentation.components.SettingsHeaderAndSummaryCard
+import com.cinemahub.app.presentation.components.SettingsParentalSection
+import com.cinemahub.app.presentation.components.SettingsPlaybackSection
+import com.cinemahub.app.presentation.components.SettingsSectionTitle
+import com.cinemahub.app.presentation.components.SettingsServerSection
+import com.cinemahub.app.presentation.components.SettingsStorageSection
+import com.cinemahub.app.presentation.components.SettingsSubtitlesPreviewSection
+import com.cinemahub.app.presentation.components.SettingsToggleRow
+import com.cinemahub.app.presentation.screens.player.PlayerSubtitleStyle
 import com.cinemahub.app.presentation.viewmodel.AddonsViewModel
+import com.cinemahub.app.presentation.viewmodel.SettingsViewModel
 import com.cinemahub.app.ui.localization.AppLanguage
 import com.cinemahub.app.ui.localization.LocalAppLanguage
 import com.cinemahub.app.ui.localization.LocalAppStrings
-import com.cinemahub.app.ui.localization.directionalBackIcon
 import com.cinemahub.app.ui.localization.directionalChevronIcon
-import com.cinemahub.app.ui.theme.*
+import com.cinemahub.app.ui.theme.PrimaryRed
 import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
     addonsViewModel: AddonsViewModel = hiltViewModel(),
+    settingsViewModel: SettingsViewModel = hiltViewModel(),
     onOpenAddonsManager: () -> Unit = {},
     onBackClick: (() -> Unit)? = null
 ) {
@@ -52,46 +89,107 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
+
     val settings by CinemaHubPreferences.observe(context).collectAsState(initial = AppSettings())
+    val subtitlePrefs by CinemaHubPreferences.observeSubtitleStyle(context)
+        .collectAsState(initial = CinemaHubPreferences.SubtitleStyleData())
+    val subtitleStyle = remember(subtitlePrefs) { PlayerSubtitleStyle.fromPrefs(subtitlePrefs) }
+    val playbackPrefs by CinemaHubPreferences.observePlaybackPrefs(context)
+        .collectAsState(initial = PlaybackPrefs())
+    val parentalPrefs by CinemaHubPreferences.observeParentalPrefs(context)
+        .collectAsState(initial = ParentalPrefs())
+
     val addons by addonsViewModel.addons.collectAsState()
+    val uiState by settingsViewModel.uiState.collectAsState()
+
     var serverUrlInput by remember(settings.streamingServerUrl) { mutableStateOf(settings.streamingServerUrl) }
     var serverSavedFeedback by remember { mutableStateOf(false) }
+
+    var pinDialogMode by remember { mutableStateOf<ParentalPinDialogMode?>(null) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var showDvrManagerDialog by remember { mutableStateOf(false) }
+    var showClearAllDvrConfirm by remember { mutableStateOf(false) }
 
     val enabledAddonsCount = addons.count { it.isEnabled }
     val streamAddonsCount = addons.count {
         it.isEnabled && ("stream" in it.resources || "torrent" in it.resources)
     }
+
+    LaunchedEffect(Unit) {
+        settingsViewModel.refreshStorageStats()
+    }
+
+    LaunchedEffect(uiState.feedbackMessage) {
+        val msg = uiState.feedbackMessage
+        if (!msg.isNullOrBlank()) {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            settingsViewModel.clearFeedbackMessage()
+        }
+    }
+
     BackHandler(enabled = onBackClick != null) { onBackClick?.invoke() }
+
+    pinDialogMode?.let { activeMode ->
+        ParentalPinDialog(
+            initialMode = activeMode,
+            onVerifyPin = settingsViewModel::verifyParentalPin,
+            onSaveNewPin = settingsViewModel::setParentalPin,
+            onVerifiedDisableFamily = { settingsViewModel.setFamilyModeEnabled(false) },
+            onVerifiedRemovePin = settingsViewModel::clearParentalPin,
+            onDismiss = { pinDialogMode = null }
+        )
+    }
+
+    if (showClearHistoryConfirm) {
+        SettingsConfirmDialog(
+            title = strings.settingsClearHistoryConfirmTitle,
+            body = strings.settingsClearHistoryConfirmBody,
+            confirmLabel = strings.settingsClearHistoryButton,
+            confirmTestTag = "settings_confirm_clear_history_button",
+            onConfirm = { settingsViewModel.clearWatchHistoryAndResume() },
+            onDismiss = { showClearHistoryConfirm = false }
+        )
+    }
+
+    if (showDvrManagerDialog) {
+        SettingsDvrManagerDialog(
+            recordings = uiState.storageStats.dvrRecordings,
+            onDeleteRecording = settingsViewModel::deleteDvrRecording,
+            onRequestDeleteAll = { showClearAllDvrConfirm = true },
+            onDismiss = { showDvrManagerDialog = false }
+        )
+    }
+
+    if (showClearAllDvrConfirm) {
+        SettingsConfirmDialog(
+            title = strings.settingsClearAllDvrConfirmTitle,
+            body = strings.settingsClearAllDvrConfirmBody,
+            confirmLabel = strings.settingsClearAllDvrButton,
+            confirmTestTag = "settings_confirm_clear_dvr_button",
+            onConfirm = { settingsViewModel.clearAllDvrRecordings() },
+            onDismiss = { showClearAllDvrConfirm = false }
+        )
+    }
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(BackgroundPrimary)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (onBackClick != null) {
-                IconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.testTag("settings_back_button")
-                ) {
-                    Icon(directionalBackIcon(), contentDescription = strings.back, tint = TextPrimary)
-                }
-            }
-            Column {
-                Text(strings.settingsTitle, color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text(strings.settingsSubtitle, color = TextSecondary, fontSize = 14.sp)
-            }
-        }
-        Spacer(Modifier.height(24.dp))
+        SettingsHeaderAndSummaryCard(
+            currentLanguage = currentLanguage,
+            enabledAddonsCount = enabledAddonsCount,
+            familyModeEnabled = parentalPrefs.familyModeEnabled,
+            hasLocalServer = settings.streamingServerUrl.isNotBlank(),
+            onBackClick = onBackClick
+        )
 
-        SectionTitle(strings.settingsLanguageSection)
-        SettingsCard {
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsLanguageSection)
+        SettingsGlassCard {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -102,19 +200,21 @@ fun SettingsScreen(
                             imageVector = Icons.Filled.Language,
                             contentDescription = null,
                             tint = PrimaryRed,
-                            modifier = Modifier.padding(10.dp).size(20.dp)
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(20.dp)
                         )
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = strings.settingsLanguageTitle,
-                            color = TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = strings.settingsLanguageDescription,
-                            color = TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                     }
@@ -138,10 +238,12 @@ fun SettingsScreen(
                                 }
                                 .testTag("language_option_${langOption.code}"),
                             shape = RoundedCornerShape(14.dp),
-                            color = if (selected) PrimaryRed.copy(alpha = 0.18f) else BackgroundTertiary,
+                            color = if (selected) PrimaryRed.copy(alpha = 0.18f)
+                            else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
                                 width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) PrimaryRed else GlassBorder
+                                color = if (selected) PrimaryRed
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             )
                         ) {
                             Row(
@@ -162,7 +264,8 @@ fun SettingsScreen(
                                 }
                                 Text(
                                     text = langOption.nativeLabel,
-                                    color = if (selected) TextPrimary else TextSecondary,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 14.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
@@ -173,9 +276,70 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
-        SectionTitle(strings.settingsAddonsSection)
-        SettingsCard {
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsPlaybackSection)
+        SettingsSubtitlesPreviewSection(
+            style = subtitleStyle,
+            onUpdateStyle = { updated ->
+                scope.launch {
+                    CinemaHubPreferences.setSubtitleStyle(
+                        context = context,
+                        sizeName = updated.size.name,
+                        colorName = updated.color.name,
+                        backgroundName = updated.background.name
+                    )
+                }
+            }
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingsPlaybackSection(
+            prefs = playbackPrefs,
+            onAudioLangChange = { lang ->
+                scope.launch { CinemaHubPreferences.setPreferredAudioLang(context, lang) }
+            },
+            onSubtitleLangChange = { lang ->
+                scope.launch { CinemaHubPreferences.setPreferredSubtitleLang(context, lang) }
+            },
+            onSeekStepChange = { seconds ->
+                scope.launch { CinemaHubPreferences.setSeekStepSeconds(context, seconds) }
+            },
+            onDefaultAspectChange = { index ->
+                scope.launch { CinemaHubPreferences.setDefaultResizeModeIndex(context, index) }
+            },
+            onAutoNextChange = { enabled ->
+                scope.launch { CinemaHubPreferences.setAutoPlayNextEpisode(context, enabled) }
+            },
+            onShowSkipIntroChange = { enabled ->
+                scope.launch { CinemaHubPreferences.setShowSkipIntroButton(context, enabled) }
+            }
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsParentalSection)
+        SettingsParentalSection(
+            parentalPrefs = parentalPrefs,
+            onToggleFamilyMode = { desiredEnabled ->
+                if (!desiredEnabled && parentalPrefs.familyModeEnabled && parentalPrefs.hasPin) {
+                    pinDialogMode = ParentalPinDialogMode.VERIFY_DISABLE_FAMILY
+                } else {
+                    settingsViewModel.setFamilyModeEnabled(desiredEnabled)
+                }
+            },
+            onSetOrChangePin = {
+                pinDialogMode = if (parentalPrefs.hasPin) {
+                    ParentalPinDialogMode.CHANGE_VERIFY_CURRENT
+                } else {
+                    ParentalPinDialogMode.SET_NEW
+                }
+            },
+            onRemovePin = {
+                pinDialogMode = ParentalPinDialogMode.VERIFY_REMOVE_PIN
+            }
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsAddonsSection)
+        SettingsGlassCard {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,192 +355,97 @@ fun SettingsScreen(
                         imageVector = Icons.Filled.Extension,
                         contentDescription = null,
                         tint = PrimaryRed,
-                        modifier = Modifier.padding(12.dp).size(22.dp)
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .size(22.dp)
                     )
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = strings.settingsAddonsManagerTitle,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = strings.formatAddonsSummary(enabledAddonsCount, streamAddonsCount),
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
                 }
                 Icon(
                     imageVector = directionalChevronIcon(),
                     contentDescription = strings.settingsAddonsManagerDescOpen,
-                    tint = TextSecondary
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        Spacer(Modifier.height(24.dp))
-        SectionTitle(strings.settingsStreamingServerSection)
-        SettingsCard {
-            Column(Modifier.padding(16.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(color = BackgroundTertiary, shape = CircleShape) {
-                        Icon(
-                            imageVector = Icons.Filled.Dns,
-                            contentDescription = null,
-                            tint = PrimaryRed,
-                            modifier = Modifier.padding(10.dp).size(18.dp)
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            strings.settingsStreamingServerTitle,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            strings.settingsStreamingServerDesc,
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsStreamingServerSection)
+        SettingsServerSection(
+            serverUrlInput = serverUrlInput,
+            savedFeedback = serverSavedFeedback,
+            connectionStatus = uiState.serverConnectionStatus,
+            onUrlChange = { updated ->
+                serverUrlInput = updated
+                serverSavedFeedback = false
+                settingsViewModel.resetServerConnectionStatus()
+            },
+            onFillDefaultUrl = {
+                serverUrlInput = CinemaHubPreferences.DEFAULT_STREAMING_SERVER_URL
+                serverSavedFeedback = false
+                settingsViewModel.resetServerConnectionStatus()
+            },
+            onSaveUrl = {
+                scope.launch {
+                    CinemaHubPreferences.setStreamingServerUrl(context, serverUrlInput)
+                    serverSavedFeedback = true
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = serverUrlInput,
-                        onValueChange = {
-                            serverUrlInput = it
-                            serverSavedFeedback = false
-                        },
-                        modifier = Modifier.weight(1f).testTag("streaming_server_input"),
-                        placeholder = { Text("http://127.0.0.1:11470") },
-                        singleLine = true,
-                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = PrimaryRed,
-                            unfocusedBorderColor = BackgroundTertiary,
-                            cursorColor = PrimaryRed
-                        )
-                    )
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                CinemaHubPreferences.setStreamingServerUrl(context, serverUrlInput)
-                                serverSavedFeedback = true
-                            }
-                        },
-                        modifier = Modifier.height(52.dp).testTag("save_streaming_server_button"),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryRed)
-                    ) {
-                        Text(strings.save, color = Color.White)
-                    }
-                }
-                if (serverSavedFeedback) {
-                    Text(
-                        strings.settingsStreamingServerSaved,
-                        color = SuccessColor,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
+            },
+            onTestConnection = {
+                settingsViewModel.testStreamingServerConnection(serverUrlInput)
             }
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsStorageSection)
+        SettingsStorageSection(
+            stats = uiState.storageStats,
+            onClearCache = { settingsViewModel.clearImageAndAppCache() },
+            onRequestClearHistory = { showClearHistoryConfirm = true },
+            onOpenDvrManager = {
+                settingsViewModel.refreshStorageStats()
+                showDvrManagerDialog = true
+            }
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsAppearanceSection)
+        SettingsGlassCard {
+            SettingsToggleRow(
+                icon = Icons.Filled.Palette,
+                title = strings.settingsDarkThemeTitle,
+                description = strings.settingsDarkThemeDesc,
+                checked = settings.isDarkTheme,
+                testTag = "settings_dark_theme_switch",
+                onCheckedChange = { scope.launch { CinemaHubPreferences.setDarkTheme(context, it) } }
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Filled.Wifi,
+                title = strings.settingsWifiOnlyTitle,
+                description = strings.settingsWifiOnlyDesc,
+                checked = settings.wifiOnlyDownloads,
+                testTag = "settings_wifi_only_switch",
+                onCheckedChange = { scope.launch { CinemaHubPreferences.setWifiOnlyDownloads(context, it) } }
+            )
         }
 
-        Spacer(Modifier.height(24.dp))
-        SectionTitle(strings.settingsAppearanceSection)
-        SettingsCard {
-            PreferenceRow(
-                Icons.Filled.Palette,
-                strings.settingsDarkThemeTitle,
-                strings.settingsDarkThemeDesc,
-                settings.isDarkTheme
-            ) {
-                scope.launch { CinemaHubPreferences.setDarkTheme(context, it) }
-            }
-        }
+        Spacer(Modifier.height(22.dp))
+        SettingsSectionTitle(strings.settingsAboutSection)
+        SettingsAboutSection(versionName = uiState.appVersionName)
 
-        Spacer(Modifier.height(24.dp))
-        SectionTitle(strings.settingsPreferencesSection)
-        SettingsCard {
-            PreferenceRow(
-                Icons.Filled.Notifications,
-                strings.settingsNotificationsTitle,
-                strings.settingsNotificationsDesc,
-                settings.notificationsEnabled
-            ) {
-                scope.launch { CinemaHubPreferences.setNotificationsEnabled(context, it) }
-            }
-            PreferenceDivider()
-            PreferenceRow(
-                Icons.Filled.Wifi,
-                strings.settingsWifiOnlyTitle,
-                strings.settingsWifiOnlyDesc,
-                settings.wifiOnlyDownloads
-            ) {
-                scope.launch { CinemaHubPreferences.setWifiOnlyDownloads(context, it) }
-            }
-        }
         Spacer(Modifier.navigationBarsPadding().height(112.dp))
     }
-}
-
-@Composable
-private fun SectionTitle(title: String) {
-    Text(
-        title,
-        color = TextSecondary,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(bottom = 10.dp, start = 4.dp)
-    )
-}
-
-@Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), color = BackgroundSecondary, shape = RoundedCornerShape(20.dp)) {
-        Column(content = content)
-    }
-}
-
-@Composable
-private fun PreferenceRow(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Surface(color = BackgroundTertiary, shape = CircleShape) {
-            Icon(icon, null, tint = PrimaryRed, modifier = Modifier.padding(10.dp).size(20.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-            Text(description, color = TextSecondary, fontSize = 12.sp)
-        }
-        Switch(checked, onCheckedChange)
-    }
-}
-
-@Composable
-private fun PreferenceDivider() {
-    Divider(
-        Modifier.padding(start = 60.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f)
-    )
 }

@@ -9,6 +9,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.size.Precision
+import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.security.AppIntegrityGuard
 import com.cinemahub.app.torrent.TorrentStreamer
 import dagger.hilt.android.HiltAndroidApp
@@ -35,6 +36,7 @@ class CinemaHubApplication : Application(), ImageLoaderFactory {
         }
         val rootCacheDir = cacheDir
         appInitScope.launch {
+            CinemaHubPreferences.warmUp(this@CinemaHubApplication)
             TorrentStreamer.cleanCache(rootCacheDir)
         }
     }

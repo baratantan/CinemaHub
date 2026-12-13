@@ -29,14 +29,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +55,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FormatSize
@@ -138,6 +146,7 @@ import com.cinemahub.app.data.network.stremio.EpisodeInfo
 import com.cinemahub.app.data.network.stremio.StremioSubtitle
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.data.preferences.PlaybackPositionStore
+import com.cinemahub.app.data.preferences.PlaybackPrefs
 import com.cinemahub.app.player.DvrRecorder
 import com.cinemahub.app.player.DvrRecording
 import com.cinemahub.app.player.SubtitleSyncHelper
@@ -284,7 +293,10 @@ fun VideoPlayerScreen(
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    val playbackPrefs by CinemaHubPreferences.observePlaybackPrefs(context)
+        .collectAsState(initial = PlaybackPrefs())
     var resizeModeIndex by remember { mutableIntStateOf(0) }
+    var userChangedResizeMode by remember { mutableStateOf(false) }
 
     var localSubtitles by remember(currentVideoUrl) { mutableStateOf<List<StremioSubtitle>>(emptyList()) }
     val allSubtitles = remember(currentInitialSubtitles, localSubtitles) {
@@ -345,6 +357,8 @@ fun VideoPlayerScreen(
             isLiveStream = initialIsLiveMode
         )
     }
+    var userOverrodeSubtitlesInSession by remember(playbackPositionKey) { mutableStateOf(false) }
+    var userOverrodeAudioInSession by remember(playbackPositionKey) { mutableStateOf(false) }
     var pendingResumePositionMs by remember(playbackPositionKey) { mutableStateOf<Long?>(null) }
     var resumeDecisionResolved by remember(playbackPositionKey) { mutableStateOf(false) }
     var isPlaybackEnded by remember(playbackPositionKey, activeStreamUrl, torrentRetryNonce) { mutableStateOf(false) }
@@ -463,6 +477,12 @@ fun VideoPlayerScreen(
         )
     }
 
+    LaunchedEffect(playbackPrefs.defaultResizeModeIndex, resizeModes.size) {
+        if (!userChangedResizeMode) {
+            resizeModeIndex = playbackPrefs.defaultResizeModeIndex.coerceIn(0, resizeModes.lastIndex)
+        }
+    }
+
     val subtitleFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -479,6 +499,7 @@ fun VideoPlayerScreen(
                 lang = strings.playerLocalFileLabel,
                 addonName = if (strings.isRtl) "ملف خارجي" else "External"
             )
+            userOverrodeSubtitlesInSession = true
             subtitlesDisabled = false
         }
     }
@@ -503,6 +524,46 @@ fun VideoPlayerScreen(
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
+    }
+    LaunchedEffect(
+        exoPlayer,
+        playbackPrefs.preferredAudioLang,
+        playbackPrefs.preferredSubtitleLang,
+        userOverrodeAudioInSession,
+        userOverrodeSubtitlesInSession
+    ) {
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+        if (!userOverrodeAudioInSession) {
+            when (playbackPrefs.preferredAudioLang) {
+                CinemaHubPreferences.PREF_LANG_AR -> builder.setPreferredAudioLanguage("ar")
+                CinemaHubPreferences.PREF_LANG_EN -> builder.setPreferredAudioLanguage("en")
+                else -> builder.setPreferredAudioLanguage(null)
+            }
+        }
+        if (!userOverrodeSubtitlesInSession) {
+            when (playbackPrefs.preferredSubtitleLang) {
+                CinemaHubPreferences.PREF_SUB_OFF -> {
+                    subtitlesDisabled = true
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                }
+                CinemaHubPreferences.PREF_LANG_AR -> {
+                    subtitlesDisabled = false
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setPreferredTextLanguage("ar")
+                }
+                CinemaHubPreferences.PREF_LANG_EN -> {
+                    subtitlesDisabled = false
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setPreferredTextLanguage("en")
+                }
+                else -> {
+                    subtitlesDisabled = false
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setPreferredTextLanguage(null)
+                }
+            }
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
     }
     val canPrepareStream = isUrlAllowed
     val player: ExoPlayer? = if (canPrepareStream) exoPlayer else null
@@ -1131,6 +1192,7 @@ fun VideoPlayerScreen(
         currentPosition >= (duration - 10_000L)
     val shouldShowNextEpisodeCountdown = isSeriesOrAnime &&
         !isLiveMode &&
+        playbackPrefs.autoPlayNextEpisode &&
         sleepTimerOption != SleepTimerOption.END_OF_EPISODE &&
         pendingResumePositionMs == null &&
         nextEpisode != null &&
@@ -1168,6 +1230,7 @@ fun VideoPlayerScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
+                                        userOverrodeSubtitlesInSession = true
                                         subtitlesDisabled = true
                                         player.trackSelectionParameters = player.trackSelectionParameters
                                             .buildUpon()
@@ -1203,6 +1266,7 @@ fun VideoPlayerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
+                                            userOverrodeSubtitlesInSession = true
                                             subtitlesDisabled = false
                                             val group = player.currentTracks.groups.getOrNull(option.groupIndex)
                                             if (group != null) {
@@ -1419,7 +1483,10 @@ fun VideoPlayerScreen(
             onOpenAudioBoost = { showAudioBoostDialog = true },
             onOpenSleepTimer = { showSleepTimerDialog = true },
             onOpenSpeed = { showSpeedDialog = true },
-            onCycleAspectRatio = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size },
+            onCycleAspectRatio = {
+                userChangedResizeMode = true
+                resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size
+            },
             onToggleDvrRecording = toggleDvrAction,
             onOpenDvrLibrary = { showDvrLibraryDialog = true },
             onEnterPip = {
@@ -1475,6 +1542,7 @@ fun VideoPlayerScreen(
             isAutoAudio = isAutoAudioTrack,
             audioBoostPercent = audioBoostPercent,
             onSelectAutoAudio = {
+                userOverrodeAudioInSession = true
                 isAutoAudioTrack = true
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
@@ -1484,6 +1552,7 @@ fun VideoPlayerScreen(
             onSelectAudioOption = { option ->
                 val group = player.currentTracks.groups.getOrNull(option.groupIndex)
                 if (group != null) {
+                    userOverrodeAudioInSession = true
                     isAutoAudioTrack = false
                     player.trackSelectionParameters = player.trackSelectionParameters
                         .buildUpon()
@@ -1704,7 +1773,8 @@ fun VideoPlayerScreen(
                     isMuted = false
                     exoPlayer.volume = 1f
                 }
-            }
+            },
+            seekStepSeconds = playbackPrefs.seekStepSeconds
         )
 
         // Top Bar (hidden in PiP mode)
@@ -1719,12 +1789,19 @@ fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.65f))
                     .statusBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Horizontal)
+                    )
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = exitPlayerSafely,
-                    modifier = Modifier.testTag("player_back_button")
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("player_back_button")
                 ) {
                     Icon(directionalBackIcon(), contentDescription = strings.back, tint = Color.White)
                 }
@@ -2054,17 +2131,35 @@ fun VideoPlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     if (!isLiveMode) {
+                        val stepMs = playbackPrefs.seekStepSeconds * 1_000L
                         IconButton(
                             onClick = {
                                 player?.let {
-                                    it.seekTo((it.currentPosition - 10_000L).coerceAtLeast(0L))
+                                    it.seekTo((it.currentPosition - stepMs).coerceAtLeast(0L))
                                 }
                             },
                             modifier = Modifier
                                 .size(52.dp)
                                 .background(Color.Black.copy(alpha = 0.55f), CircleShape)
                         ) {
-                            Icon(Icons.Filled.Replay10, contentDescription = strings.playerRewindDesc, tint = Color.White)
+                            if (playbackPrefs.seekStepSeconds == 10) {
+                                Icon(Icons.Filled.Replay10, contentDescription = strings.playerRewindDesc, tint = Color.White)
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        Icons.Filled.FastRewind,
+                                        contentDescription = strings.formatSeekGestureTarget(false, playbackPrefs.seekStepSeconds),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "${playbackPrefs.seekStepSeconds}",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                     IconButton(
@@ -2084,10 +2179,11 @@ fun VideoPlayerScreen(
                         )
                     }
                     if (!isLiveMode) {
+                        val stepMs = playbackPrefs.seekStepSeconds * 1_000L
                         IconButton(
                             onClick = {
                                 player?.let {
-                                    val target = it.currentPosition + 10_000L
+                                    val target = it.currentPosition + stepMs
                                     it.seekTo(if (duration > 0L) target.coerceAtMost(duration) else target)
                                 }
                             },
@@ -2095,7 +2191,24 @@ fun VideoPlayerScreen(
                                 .size(52.dp)
                                 .background(Color.Black.copy(alpha = 0.55f), CircleShape)
                         ) {
-                            Icon(Icons.Filled.Forward10, contentDescription = strings.playerForwardDesc, tint = Color.White)
+                            if (playbackPrefs.seekStepSeconds == 10) {
+                                Icon(Icons.Filled.Forward10, contentDescription = strings.playerForwardDesc, tint = Color.White)
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        Icons.Filled.FastForward,
+                                        contentDescription = strings.formatSeekGestureTarget(true, playbackPrefs.seekStepSeconds),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "${playbackPrefs.seekStepSeconds}",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2113,6 +2226,9 @@ fun VideoPlayerScreen(
                         .fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.65f))
                         .navigationBarsPadding()
+                        .windowInsetsPadding(
+                            WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                        )
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     if (!isLiveMode) {
@@ -2254,6 +2370,7 @@ fun VideoPlayerScreen(
         val showSkipIntroButton = !isInPipMode &&
             isSeriesOrAnime &&
             !isLiveMode &&
+            playbackPrefs.showSkipIntroButton &&
             pendingResumePositionMs == null &&
             hasRenderedFirstFrame &&
             playbackError == null &&

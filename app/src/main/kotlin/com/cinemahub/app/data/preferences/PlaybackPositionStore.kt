@@ -111,6 +111,21 @@ object PlaybackPositionStore {
             .apply()
     }
 
+    fun countSavedPositions(context: Context): Int {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.all.values.count { value ->
+            (value as? Long)?.let { it >= MIN_RESUME_POSITION_MS } ?: false
+        }
+    }
+
+    fun clearAll(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
+
     private fun parseSeasonEpisode(raw: String): Pair<Int, Int>? {
         val match = EPISODE_CODE_REGEX.find(raw) ?: return null
         val season = match.groupValues[1].toIntOrNull() ?: return null

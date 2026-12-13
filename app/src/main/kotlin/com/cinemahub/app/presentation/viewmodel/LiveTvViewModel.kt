@@ -38,6 +38,10 @@ class LiveTvViewModel @Inject constructor(
     }
 
     private val _allChannels = MutableStateFlow<List<LiveChannel>>(emptyList())
+    val totalChannelCount: StateFlow<Int> = _allChannels
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     private val _availableGenres = MutableStateFlow<List<String>>(emptyList())
     val availableGenres: StateFlow<List<String>> = _availableGenres.asStateFlow()
 

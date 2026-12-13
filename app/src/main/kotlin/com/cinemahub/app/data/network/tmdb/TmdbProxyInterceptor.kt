@@ -1,5 +1,7 @@
 package com.cinemahub.app.data.network.tmdb
 
+import com.cinemahub.app.data.preferences.CinemaHubPreferences
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -13,10 +15,12 @@ import java.io.IOException
 /**
  * Ensures TMDB proxy requests targeting `/3/...` include `Accept: application/json`,
  * retry transient 429/502/503/504 responses briefly, strip UTF-8 BOM, unwrap
- * double/triple-encoded JSON strings or proxy envelopes, and surface clear errors
- * instead of passing non-object bodies to Gson.
+ * double/triple-encoded JSON strings or proxy envelopes, enforce Family Mode
+ * filtering when active, and surface clear errors instead of passing non-object bodies to Gson.
  */
-class TmdbProxyInterceptor : Interceptor {
+class TmdbProxyInterceptor(
+    private val isFamilyModeEnabled: () -> Boolean = { CinemaHubPreferences.cachedFamilyModeEnabled }
+) : Interceptor {
 
     internal sealed class PayloadResult {
         data class ValidJsonObject(val json: String) : PayloadResult()
@@ -25,14 +29,20 @@ class TmdbProxyInterceptor : Interceptor {
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = buildProxiedRequest(chain.request())
+        val familyMode = isFamilyModeEnabled()
+        val request = buildProxiedRequest(chain.request(), familyMode)
         val response = proceedWithTransientRetry(chain, request)
         val rawBody = response.body?.string().orEmpty()
 
         if (response.isSuccessful) {
             return when (val parsed = inspectJsonPayload(rawBody)) {
                 is PayloadResult.ValidJsonObject -> {
-                    rebuildResponse(response, parsed.json, JSON_MEDIA_TYPE)
+                    val filteredJson = if (familyMode) {
+                        filterAdultResults(parsed.json)
+                    } else {
+                        parsed.json
+                    }
+                    rebuildResponse(response, filteredJson, JSON_MEDIA_TYPE)
                 }
                 is PayloadResult.TmdbErrorObject -> {
                     response.close()
@@ -68,19 +78,27 @@ class TmdbProxyInterceptor : Interceptor {
         }
     }
 
-    private fun buildProxiedRequest(original: Request): Request {
+    private fun buildProxiedRequest(original: Request, familyMode: Boolean): Request {
         val builder = original.newBuilder()
         if (original.header("Accept").isNullOrBlank()) {
             builder.header("Accept", "application/json")
         }
         val currentPath = original.url.encodedPath.let { if (it.startsWith("/")) it else "/$it" }
-        if (!currentPath.startsWith("/3/")) {
-            val v3Url = original.url.newBuilder()
-                .encodedPath("/3$currentPath")
-                .build()
-            builder.url(v3Url)
+        val normalizedPath = if (currentPath.startsWith("/3/")) currentPath else "/3$currentPath"
+        val urlBuilder = original.url.newBuilder().encodedPath(normalizedPath)
+
+        if (familyMode) {
+            urlBuilder.setQueryParameter("include_adult", "false")
+            if (normalizedPath.endsWith("/discover/movie") &&
+                original.url.queryParameter("certification_country").isNullOrBlank() &&
+                original.url.queryParameter("certification.lte").isNullOrBlank()
+            ) {
+                urlBuilder.setQueryParameter("certification_country", "US")
+                urlBuilder.setQueryParameter("certification.lte", "PG-13")
+            }
         }
-        return builder.build()
+
+        return builder.url(urlBuilder.build()).build()
     }
 
     private fun rebuildResponse(
@@ -214,6 +232,36 @@ class TmdbProxyInterceptor : Interceptor {
                 s = s.substring(1).trim()
             }
             return s
+        }
+
+        internal fun filterAdultResults(json: String): String {
+            return runCatching {
+                val root = JsonParser.parseString(json)
+                if (!root.isJsonObject) return json
+                val obj = root.asJsonObject
+                var modified = false
+                for (arrayKey in listOf("results", "movie_results", "tv_results")) {
+                    val arr = obj.get(arrayKey)?.takeIf { it.isJsonArray }?.asJsonArray ?: continue
+                    val filtered = JsonArray()
+                    var arrayModified = false
+                    for (item in arr) {
+                        val isAdult = item.isJsonObject &&
+                            item.asJsonObject.get("adult")
+                                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
+                                ?.asBoolean == true
+                        if (isAdult) {
+                            arrayModified = true
+                        } else {
+                            filtered.add(item)
+                        }
+                    }
+                    if (arrayModified) {
+                        obj.add(arrayKey, filtered)
+                        modified = true
+                    }
+                }
+                if (modified) obj.toString() else json
+            }.getOrDefault(json)
         }
     }
 }

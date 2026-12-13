@@ -1,14 +1,17 @@
 package com.cinemahub.app.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import com.cinemahub.app.data.preferences.AppSettings
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 
@@ -74,9 +77,16 @@ fun CinemaHubTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val settings by CinemaHubPreferences.observe(context).collectAsState(initial = AppSettings())
     val useDarkTheme = darkTheme ?: settings.isDarkTheme
     val colorScheme = if (useDarkTheme) DarkColorScheme else LightColorScheme
+
+    if (!view.isInEditMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        SideEffect {
+            view.isForceDarkAllowed = false
+        }
+    }
 
     MaterialTheme(
         colorScheme = colorScheme,
