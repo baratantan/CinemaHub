@@ -23,7 +23,9 @@
             android:foregroundServiceType="dataSync" />
         <activity
             android:name=".presentation.screens.player.VideoPlayerActivity"
-            android:configChanges="orientation|screenSize"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
             android:screenOrientation="sensor"
             android:exported="false" />
         <activity

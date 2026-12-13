@@ -235,6 +235,29 @@ class PlayerViewModel @Inject constructor(
             .sortedWith(compareBy(EpisodeInfo::seasonNumber, EpisodeInfo::episodeNumber))
     }
 
+    suspend fun resolveNextEpisode(currentSeason: Int?, currentEpisode: Int?): EpisodeInfo? {
+        if (currentSeason == null || currentEpisode == null) return null
+
+        findNextEpisodeInList(_allEpisodes.value, currentSeason, currentEpisode)?.let { return it }
+
+        if (loadedMediaId.isBlank()) return null
+        val nextSeason = _seasons.value
+            .sortedBy { it.seasonNumber }
+            .firstOrNull { it.seasonNumber > currentSeason }
+            ?: return null
+
+        if (_allEpisodes.value.none { it.seasonNumber == nextSeason.seasonNumber }) {
+            runCatching {
+                val fetched = movieRepository.getSeasonEpisodes(loadedMediaId, nextSeason.seasonNumber)
+                mergeEpisodes(fetched)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+            }
+        }
+
+        return findNextEpisodeInList(_allEpisodes.value, currentSeason, currentEpisode)
+    }
+
     fun switchToEpisode(
         episode: EpisodeInfo,
         onSwitched: (EpisodeSwitchResult) -> Unit
@@ -373,7 +396,20 @@ class PlayerViewModel @Inject constructor(
         _isSwitchingSource.value = false
     }
 
-    private companion object {
-        val EPISODE_SUFFIX_REGEX = Regex("\\s*[•\\-]?\\s*S\\d{1,2}\\s*E\\d{1,3}", RegexOption.IGNORE_CASE)
+    companion object {
+        private val EPISODE_SUFFIX_REGEX = Regex("\\s*[•\\-]?\\s*S\\d{1,2}\\s*E\\d{1,3}", RegexOption.IGNORE_CASE)
+
+        internal fun findNextEpisodeInList(
+            episodes: List<EpisodeInfo>,
+            currentSeason: Int,
+            currentEpisode: Int
+        ): EpisodeInfo? {
+            val sorted = episodes.sortedWith(compareBy(EpisodeInfo::seasonNumber, EpisodeInfo::episodeNumber))
+            return sorted.firstOrNull {
+                it.seasonNumber == currentSeason && it.episodeNumber > currentEpisode
+            } ?: sorted.firstOrNull {
+                it.seasonNumber > currentSeason
+            }
+        }
     }
 }

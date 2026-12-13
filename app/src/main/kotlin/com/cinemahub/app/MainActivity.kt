@@ -27,6 +27,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.cinemahub.app.data.preferences.CinemaHubPreferences
 import com.cinemahub.app.presentation.navigation.CinemaHubApp
 import com.cinemahub.app.presentation.screens.CinemaHubSplashScreen
+import com.cinemahub.app.presentation.screens.player.PipHost
 import com.cinemahub.app.security.AppIntegrityGuard
 import com.cinemahub.app.ui.localization.AppLanguage
 import com.cinemahub.app.ui.localization.CinemaHubLocalizedRoot
@@ -36,11 +37,11 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), PipHost {
     private var onPipRequested: (() -> Unit)? = null
     private var onPipModeChanged: ((Boolean) -> Unit)? = null
 
-    fun setPictureInPictureCallbacks(
+    override fun setPictureInPictureCallbacks(
         onPipRequested: (() -> Unit)?,
         onPipModeChanged: ((Boolean) -> Unit)?
     ) {
@@ -49,7 +50,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    fun enterVideoPictureInPicture() {
+    override fun enterVideoPictureInPicture() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val params = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))

@@ -794,10 +794,16 @@ sealed class AppStrings {
         get() = if (isRtl) "متابعة" else "Resume"
 
     val playerStartOverButton: String
-        get() = if (isRtl) "من البداية" else "Start Over"
+        get() = if (isRtl) "البدء من جديد" else "Start Over"
 
     fun formatPlayerResumeQuestion(formattedTime: String): String =
         if (isRtl) "متابعة من \u2066$formattedTime\u2069؟" else "Resume from $formattedTime?"
+
+    val playerSkipIntroButton: String
+        get() = if (isRtl) "تخطي المقدمة" else "Skip Intro"
+
+    fun formatPlayerNextEpisodeCountdown(seconds: Int): String =
+        if (isRtl) "الحلقة التالية خلال $seconds..." else "Next episode in $seconds..."
 
     fun formatTorrentProgress(percent: Float): String {
         val clamped = percent.coerceIn(0f, 100f)
@@ -807,6 +813,63 @@ sealed class AppStrings {
             "Buffer progress: ${String.format(java.util.Locale.US, "%.1f", clamped)}%"
         }
     }
+
+    val playerAdvancedToolsTitle: String
+        get() = if (isRtl) "أدوات المشغل المتقدمة" else "Player Tools"
+
+    val playerQualityServersTitle: String
+        get() = if (isRtl) "الجودة والسيرفرات" else "Quality & Servers"
+
+    val playerStreamServersTitle: String
+        get() = if (isRtl) "سيرفرات البث" else "Stream Servers"
+
+    fun formatServerIndex(index: Int): String =
+        if (isRtl) "سيرفر ${index + 1}" else "Server ${index + 1}"
+
+    val playerAudioAutoOption: String
+        get() = if (isRtl) "تلقائي" else "Auto"
+
+    val playerAudioBoostLabel: String
+        get() = if (isRtl) "تضخيم الصوت" else "Audio Boost"
+
+    val playerSubtitleSyncLabel: String
+        get() = if (isRtl) "مزامنة الترجمة" else "Subtitle Sync"
+
+    val playerSleepTimerTitle: String
+        get() = if (isRtl) "مؤقت النوم" else "Sleep Timer"
+
+    val playerSleepOff: String
+        get() = if (isRtl) "إيقاف المؤقت" else "Off"
+
+    val playerSleepEndOfEpisode: String
+        get() = if (isRtl) "نهاية الحلقة / الفيديو" else "End of Video"
+
+    fun formatSleepMinutes(minutes: Int): String =
+        if (isRtl) "بعد $minutes دقيقة" else "In $minutes min"
+
+    val playerSleepTimerExpiredToast: String
+        get() = if (isRtl) "تم إيقاف التشغيل تلقائياً بواسطة مؤقت النوم" else "Playback paused by Sleep Timer"
+
+    val playerDvrRecordLabel: String
+        get() = if (isRtl) "تسجيل DVR" else "Record DVR"
+
+    val playerDvrStopLabel: String
+        get() = if (isRtl) "إيقاف التسجيل" else "Stop Recording"
+
+    val playerDvrRecordingsTitle: String
+        get() = if (isRtl) "تسجيلات DVR" else "DVR Recordings"
+
+    val playerDvrEmpty: String
+        get() = if (isRtl) "لا توجد تسجيلات محفوظة بعد." else "No DVR recordings saved yet."
+
+    fun formatDvrSavedToast(fileName: String): String =
+        if (isRtl) "تم حفظ التسجيل: $fileName" else "Recording saved: $fileName"
+
+    val playerDvrPlayLabel: String
+        get() = if (isRtl) "تشغيل" else "Play"
+
+    val playerDvrDeleteLabel: String
+        get() = if (isRtl) "حذف" else "Delete"
 
     companion object {
         fun forLanguage(language: AppLanguage): AppStrings =
